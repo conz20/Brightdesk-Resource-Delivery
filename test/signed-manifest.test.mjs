@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { verifySignedManifest } from '../src/signed-manifest.mjs';
+
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const { publicKey: rsaPublicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const keyId = 'brightdesk-resource-key-2026';
+const trustedKeys = new Map([[keyId, publicKey]]);
+const allowedOrigins = ['https://resources.brightdesk.example'];
+const now = Date.parse('2026-11-29T12:00:00.000Z');
+const resource = (overrides = {}) => ({
+  id: 'en-AU-dictionary',
+  version: '1.0.0',
+  url: 'https://resources.brightdesk.example/language/en-AU.bin',
+  path: 'language/en-AU.bin',
+  size: 1234,
+  sha256: 'a'.repeat(64),
+  metadata: { language: { locale: 'en-AU' } },
+  ...overrides,
+});
+const document = (overrides = {}) => ({
+  schemaVersion: 1,
+  keyId,
+  sequence: 5,
+  issuedAt: '2026-11-29T11:00:00.000Z',
+  expiresAt: '2026-12-29T11:00:00.000Z',
+  resources: [resource()],
+  ...overrides,
+});
+const signed = (value = document()) => {
+  const manifestBytes = Buffer.from(JSON.stringify(value));
+  return {
+    manifestBytes,
+    signature: sign(null, manifestBytes, privateKey).toString('base64'),
+    keyId,
+    trustedKeys,
+    allowedOrigins,
+    now,
+  };
+};
+const manifestDigest = (manifestBytes) => createHash('sha256').update(manifestBytes).digest('hex');
+
+test('verifies Ed25519 signature and deeply freezes the validated manifest', () => {
+  const verified = verifySignedManifest(signed());
+  assert.equal(verified.keyId, keyId);
+  assert.equal(verified.sequence, 5);
+  assert.equal(verified.manifest.schemaVersion, 1);
+  assert.equal(verified.manifest.resources[0].id, 'en-AU-dictionary');
+  assert.equal(Object.isFrozen(verified.manifest), true);
+  assert.equal(Object.isFrozen(verified.manifest.resources), true);
+  assert.equal(Object.isFrozen(verified.manifest.resources[0].metadata.language), true);
+});
+
+test('rejects modified manifest bytes', () => {
+  const input = signed();
+  input.manifestBytes = Buffer.concat([input.manifestBytes, Buffer.from(' ')]);
+  assert.throws(() => verifySignedManifest(input), /signature/i);
+});
+
+test('rejects unknown signing keys and malformed signatures', () => {
+  assert.throws(() => verifySignedManifest({ ...signed(), keyId: 'unknown-key' }), /trusted key/i);
+  assert.throws(() => verifySignedManifest({ ...signed(), signature: 'not-base64!' }), /base64/i);
+});
+
+test('accepts only Ed25519 public keys and rejects private key material', () => {
+  assert.throws(() => verifySignedManifest({
+    ...signed(),
+    trustedKeys: new Map([[keyId, rsaPublicKey]]),
+  }), /must be Ed25519/i);
+  assert.throws(() => verifySignedManifest({
+    ...signed(),
+    trustedKeys: new Map([[keyId, privateKey]]),
+  }), /valid public key/i);
+});
+
+test('rejects invalid UTF-8 even when the exact bytes have a valid signature', () => {
+  const manifestBytes = Buffer.from([0xff, 0xfe, 0xff]);
+  assert.throws(() => verifySignedManifest({
+    ...signed(),
+    manifestBytes,
+    signature: sign(null, manifestBytes, privateKey).toString('base64'),
+  }), /valid UTF-8/i);
+});
+
+test('rejects expired and not-yet-valid manifests', () => {
+  assert.throws(() => verifySignedManifest(signed(document({
+    expiresAt: '2026-11-29T11:59:59.000Z',
+  }))), /expired/i);
+  assert.throws(() => verifySignedManifest(signed(document({
+    issuedAt: '2026-11-29T12:06:00.000Z',
+  }))), /future/i);
+});
+
+test('rejects duplicate resource identifiers and case-insensitive install paths', () => {
+  assert.throws(() => verifySignedManifest(signed(document({
+    resources: [resource(), resource({ id: 'another-id' })],
+  }))), /duplicate/i);
+  assert.throws(() => verifySignedManifest(signed(document({
+    resources: [resource(), resource({ id: 'another-id', path: 'LANGUAGE/EN-au.BIN' })],
+  }))), /duplicate/i);
+});
+
+test('rejects resources outside approved origins and above caller size limits', () => {
+  assert.throws(() => verifySignedManifest(signed(document({
+    resources: [resource({ url: 'https://other.example/resource.bin' })],
+  }))), /approved origin/i);
+  assert.throws(() => verifySignedManifest({ ...signed(), maxResourceBytes: 100 }), /size limit/i);
+});
+
+test('rejects unsupported schema versions and key identifier mismatches', () => {
+  assert.throws(() => verifySignedManifest(signed(document({ schemaVersion: 2 })), ), /schema/i);
+  assert.throws(() => verifySignedManifest(signed(document({ keyId: 'embedded-other-key' })), ), /key identifier/i);
+});
+
+test('rejects stale sequence numbers for rollback protection', () => {
+  assert.throws(() => verifySignedManifest({ ...signed(), minimumSequence: 6 }), /older than the minimum/i);
+});
+
+test('accepts an identical manifest at the saved sequence for safe idempotent re-verification', () => {
+  const input = signed();
+  const digest = manifestDigest(input.manifestBytes);
+  const verified = verifySignedManifest({
+    ...input,
+    minimumSequence: 5,
+    minimumManifestSha256: digest,
+  });
+  assert.equal(verified.sequence, 5);
+  assert.equal(verified.manifestSha256, digest);
+});
+
+test('rejects a different validly signed manifest that reuses the saved sequence', () => {
+  const previouslyAccepted = signed();
+  const previousDigest = manifestDigest(previouslyAccepted.manifestBytes);
+  const reusedSequence = signed(document({
+    resources: [resource({ version: '1.0.1' })],
+  }));
+  assert.throws(() => verifySignedManifest({
+    ...reusedSequence,
+    minimumSequence: 5,
+    minimumManifestSha256: previousDigest,
+  }), /same sequence/i);
+});
+
+test('rejects the saved sequence when its previously accepted digest is not supplied', () => {
+  assert.throws(() => verifySignedManifest({
+    ...signed(),
+    minimumSequence: 5,
+  }), /digest/i);
+});
+
+test('rejects unsupported and oversized manifest inputs', () => {
+  assert.throws(() => verifySignedManifest({ ...signed(), maxManifestBytes: 10 }), /size limit/i);
+  assert.throws(() => verifySignedManifest({ ...signed(), manifestBytes: {} }), /UTF-8 string/i);
+});
