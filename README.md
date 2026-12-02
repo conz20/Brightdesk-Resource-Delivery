@@ -38,6 +38,10 @@ Any future implementation must:
 
 These are requirements for future work, not a description of implemented or production-ready functionality.
 
+## Speech-recognition model resources
+
+The proposed local speech-model delivery contract is documented in [Speech-model resource delivery](docs/SPEECH-MODEL-RESOURCE-DELIVERY.md). It keeps the Brightdesk-Voice capability manifest separate from the Brightdesk-controlled download catalogue, and defines first-run locale matching, signed delivery, shared installation, cancellation, rollback and Windows/macOS/Linux acceptance. This is a specification only; no downloader, signing keys or published model resources exist yet.
+
 ## Current status and acceptance gates
 
 The current repository is a README-only starting point. Before this project can be described as implemented, it needs:
