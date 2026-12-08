@@ -390,3 +390,38 @@ test('retains symlinked immutable-version directories without following them', a
     await rm(outside, { recursive: true, force: true });
   }
 });
+
+test('reads current inventory only after acquiring the shared store lock', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-inventory-lock-'));
+  try {
+    const orphan = managedVersionDirectory(root, 'locked-orphan', '1.0.0');
+    await mkdir(orphan, { recursive: true });
+    const now = Date.now();
+    const oldTime = new Date(now - 2 * 24 * 60 * 60 * 1000);
+    await utimes(orphan, oldTime, oldTime);
+    let lockHeld = false;
+    const result = await recoverResourceStore({
+      root,
+      withResourceStoreLock: async operation => {
+        lockHeld = true;
+        try {
+          return await operation();
+        } finally {
+          lockHeld = false;
+        }
+      },
+      getCurrentInventory: async () => {
+        assert.equal(lockHeld, true);
+        return emptyInventory();
+      },
+      orphanVersionMaxAgeMs: 24 * 60 * 60 * 1000,
+      now,
+    });
+    assert.deepEqual(result.removedVersionDirectories, [
+      '.brightdesk-resource-store/versions/' + hashSegment('locked-orphan') + '/' + hashSegment('1.0.0'),
+    ]);
+    assert.equal(lockHeld, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
