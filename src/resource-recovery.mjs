@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, lstat, realpath, readdir, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
