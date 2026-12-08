@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, lstat, realpath, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { resolveResourcePath, validateResource } from './resource-manifest.mjs';
 import { fingerprintResourceInventory } from './resource-inventory-fingerprint.mjs';
 
@@ -88,7 +89,7 @@ function validateInventory(inventory, maxFileBytes) {
       throw new TypeError('Managed resource logicalPath is required');
     }
     const managedSegments = typeof record.path === 'string' ? record.path.split('/') : [];
-    if (!record.path.startsWith(MANAGED_STORE_PREFIX) ||
+    if (typeof record.path !== 'string' || !record.path.startsWith(MANAGED_STORE_PREFIX) ||
         !HASHED_SEGMENT_PATTERN.test(managedSegments[2] ?? '') ||
         !HASHED_SEGMENT_PATTERN.test(managedSegments[3] ?? '') ||
         managedSegments.length < 5) {
@@ -196,7 +197,7 @@ async function inspectManagedFile(root, resource, maxFileBytes) {
 
   try {
     for (const segment of segments.slice(0, -1)) {
-      current = `${current}/${segment}`;
+      current = join(current, segment);
       const info = await lstat(current);
       if (info.isSymbolicLink() || !info.isDirectory()) {
         return { status: 'conflict', reason: 'unsafe-path' };
