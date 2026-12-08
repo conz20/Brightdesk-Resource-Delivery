@@ -142,7 +142,7 @@ function validateInventory(inventory, maxFileBytes) {
 }
 
 function buildPlan(consumerId, validatedInventory) {
-  const delete = [];
+  const deleteResources = [];
   const releaseOnly = [];
   const retainByOwner = [];
   for (const record of validatedInventory.resources) {
@@ -150,13 +150,13 @@ function buildPlan(consumerId, validatedInventory) {
     if (record.consumers.length > 1) {
       releaseOnly.push(record);
     } else if (record.ownerApprovedRemoval) {
-      delete.push(record);
+      deleteResources.push(record);
     } else {
       retainByOwner.push(record);
     }
   }
   const sortById = (a, b) => compareStableText(a.id, b.id);
-  delete.sort(sortById);
+  deleteResources.sort(sortById);
   releaseOnly.sort(sortById);
   retainByOwner.sort(sortById);
   return deepFreeze({
@@ -164,7 +164,7 @@ function buildPlan(consumerId, validatedInventory) {
     consumerId,
     inventory: cloneJson(validatedInventory),
     inventorySha256: fingerprintResourceInventory(validatedInventory),
-    delete,
+    delete: deleteResources,
     releaseOnly,
     retainByOwner,
   });
