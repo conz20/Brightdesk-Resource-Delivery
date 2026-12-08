@@ -1,7 +1,7 @@
 # Contributing
 
 - Keep this repository private engineering infrastructure.
-- Use Node.js 24.22.3; do not downgrade pinned Brightdesk toolchains.
+- Use Node.js 26.14.0; do not downgrade pinned Brightdesk toolchains.
 - Add a regression test before changing behavior.
 - Keep runtime dependencies at zero unless separately reviewed and approved.
 - Do not add product-specific UI or import product repository code.
