@@ -67,7 +67,7 @@ test('installs a verified resource into an immutable versioned path and persists
     assert.equal(persisted.resources.length, 1);
     assert.equal(persisted.manifestSequence, 0);
     assert.deepEqual(persisted.resources[0].consumers, ['brightdesk-pages']);
-    assert.equal(persisted.resources[0].ownerApprovedRemoval, true);
+    assert.equal(persisted.resources[0].ownerApprovedRemoval, false);
     assert.equal(persisted.resources[0].logicalPath, resource.path);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -504,6 +504,144 @@ test('requires a cross-product lock and a fresh inventory reader for updates', a
       ...options(root, inventory, async () => {}, async () => responseFor('bytes')),
       getCurrentInventory: undefined,
     }), /getCurrentInventory/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test('does not allow a consuming product to approve resource removal during install', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('owner-policy-check', 'approved resource');
+  let persisted;
+  try {
+    await installResource(resource, {
+      ...options(root, emptyInventory(), async value => { persisted = value; }, async () => responseFor('approved resource')),
+      verifiedManifest: manifest([resource]),
+      ownerApprovedRemoval: true,
+    });
+    assert.equal(persisted.resources[0].ownerApprovedRemoval, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('rejects a stale installer inventory before downloading the resource', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const plannedInventory = emptyInventory();
+  const latestInventory = {
+    ...emptyInventory(),
+    resources: [{
+      id: 'another-consumer-resource',
+      version: '1.0.0',
+      path: `.brightdesk-resource-store/versions/${hashSegment('another-consumer-resource')}/${hashSegment('1.0.0')}/packs/other.bin`,
+      logicalPath: 'packs/other.bin',
+      size: 4,
+      sha256: 'a'.repeat(64),
+      consumers: ['brightdesk-sheets'],
+      ownerApprovedRemoval: false,
+    }],
+  };
+  const resource = descriptor('installer-stale-check', 'new bytes');
+  let fetched = false;
+  let persisted = false;
+  try {
+    await assert.rejects(installResource(resource, {
+      ...options(root, plannedInventory, async () => { persisted = true; }, async () => {
+        fetched = true;
+        return responseFor('new bytes');
+      }),
+      getCurrentInventory: async () => latestInventory,
+      verifiedManifest: manifest([resource]),
+    }), /stale|inventory/i);
+    assert.equal(fetched, false);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('requires the shared store lock and fresh inventory reader for single-resource installs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('installer-lock-check', 'payload');
+  let fetched = false;
+  try {
+    await assert.rejects(installResource(resource, {
+      ...options(root, emptyInventory(), async () => {}, async () => {
+        fetched = true;
+        return responseFor('payload');
+      }),
+      withResourceStoreLock: undefined,
+      verifiedManifest: manifest([resource]),
+    }), /withResourceStoreLock/i);
+    await assert.rejects(installResource(resource, {
+      ...options(root, emptyInventory(), async () => {}, async () => {
+        fetched = true;
+        return responseFor('payload');
+      }),
+      getCurrentInventory: undefined,
+      verifiedManifest: manifest([resource]),
+    }), /getCurrentInventory/i);
+    assert.equal(fetched, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('reuses an existing verified installation without downloading it again', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('installer-idempotent', 'existing approved bytes');
+  const verified = manifest([resource]);
+  let inventory;
+  let fetchCount = 0;
+  try {
+    const first = await installResource(resource, {
+      ...options(root, emptyInventory(), async value => { inventory = value; }, async () => {
+        fetchCount += 1;
+        return responseFor('existing approved bytes');
+      }),
+      verifiedManifest: verified,
+    });
+    assert.equal(first.status, 'installed');
+    assert.equal(fetchCount, 1);
+
+    const second = await installResource(resource, {
+      ...options(root, inventory, async value => { inventory = value; }, async () => {
+        fetchCount += 1;
+        return responseFor('existing approved bytes');
+      }),
+      verifiedManifest: verified,
+    });
+    assert.equal(second.status, 'already-installed');
+    assert.equal(second.path, first.path);
+    assert.equal(fetchCount, 1);
+    assert.deepEqual(inventory.resources[0].consumers, ['brightdesk-pages']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('rejects a caller-reconstructed signed manifest before touching the resource store', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('forged-installer-manifest', 'payload');
+  let fetched = false;
+  let persisted = false;
+  try {
+    await assert.rejects(installResource(resource, {
+      ...options(root, emptyInventory(), async () => { persisted = true; }, async () => {
+        fetched = true;
+        return responseFor('payload');
+      }),
+      verifiedManifest: {
+        manifest: {
+          schemaVersion: 1,
+          sequence: 1,
+          resources: [resource],
+        },
+      },
+    }), /verified|signature|manifest/i);
+    assert.equal(fetched, false);
+    assert.equal(persisted, false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
