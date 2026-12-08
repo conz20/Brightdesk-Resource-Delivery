@@ -1,0 +1,485 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { open, lstat, mkdir, mkdtemp, realpath, rename, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { downloadResource } from './resource-downloader.mjs';
+import { validateResource } from './resource-manifest.mjs';
+import { planResourceUpdate } from './resource-update-plan.mjs';
+
+const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
+const DEFAULT_MAX_RESOURCE_BYTES = 50 * 1024 * 1024;
+const CONSUMER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
+const STORE_DIRECTORY = '.brightdesk-resource-store';
+
+function cloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function assertConsumerId(value) {
+  if (typeof value !== 'string' || !CONSUMER_ID_PATTERN.test(value)) {
+    throw new TypeError('Consumer identifier must be a simple stable Brightdesk ID');
+  }
+  return value;
+}
+
+function assertObject(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`${label} must be an object`);
+  }
+}
+
+function validateInventory(inventory, maxBytes) {
+  if (!inventory || typeof inventory !== 'object' || Array.isArray(inventory) ||
+      inventory.schemaVersion !== 1 || !Array.isArray(inventory.resources)) {
+    throw new TypeError('Resource inventory must use schemaVersion 1 and contain a resources array');
+  }
+  const manifestSequence = inventory.manifestSequence ?? 0;
+  const manifestSha256 = inventory.manifestSha256 ?? null;
+  if (!Number.isSafeInteger(manifestSequence) || manifestSequence < 0) {
+    throw new TypeError('Inventory manifestSequence must be a non-negative safe integer');
+  }
+  if (manifestSequence > 0 &&
+      (typeof manifestSha256 !== 'string' || !SHA256_PATTERN.test(manifestSha256))) {
+    throw new TypeError('Inventory manifestSha256 is required for an accepted manifest sequence');
+  }
+  if (manifestSequence === 0 && manifestSha256 !== null &&
+      (typeof manifestSha256 !== 'string' || !SHA256_PATTERN.test(manifestSha256))) {
+    throw new TypeError('Inventory manifestSha256 must be null or a SHA-256 digest');
+  }
+
+  const ids = new Set();
+  const paths = new Set();
+  const resources = inventory.resources.map(record => {
+    assertObject(record, 'Inventory resource');
+    if (typeof record.ownerApprovedRemoval !== 'boolean' ||
+        !Array.isArray(record.consumers) ||
+        record.consumers.some(id => typeof id !== 'string' || !CONSUMER_ID_PATTERN.test(id))) {
+      throw new TypeError('Inventory resource ownership metadata is invalid');
+    }
+    const validated = validateResource({
+      id: record.id,
+      version: record.version,
+      url: `${RESOURCE_ORIGIN}/inventory-record`,
+      path: record.path,
+      size: record.size,
+      sha256: record.sha256,
+    }, { allowedOrigins: [RESOURCE_ORIGIN], maxBytes });
+    if (typeof record.logicalPath !== 'string' || record.logicalPath.length === 0) {
+      throw new TypeError('Inventory resource logicalPath is required');
+    }
+    validateResource({
+      id: validated.id,
+      version: validated.version,
+      url: `${RESOURCE_ORIGIN}/logical-record`,
+      path: record.logicalPath,
+      size: validated.size,
+      sha256: validated.sha256,
+    }, { allowedOrigins: [RESOURCE_ORIGIN], maxBytes });
+    const id = validated.id.normalize('NFC').toLowerCase();
+    const path = validated.path.normalize('NFC').toLowerCase();
+    if (ids.has(id)) throw new Error(`Duplicate inventory resource identifier: ${validated.id}`);
+    if (paths.has(path)) throw new Error(`Duplicate inventory managed path: ${validated.path}`);
+    if (new Set(record.consumers).size !== record.consumers.length) {
+      throw new Error(`Duplicate inventory consumer claim for resource: ${validated.id}`);
+    }
+    ids.add(id);
+    paths.add(path);
+    return {
+      ...cloneJson(record),
+      id: validated.id,
+      version: validated.version,
+      path: validated.path,
+      size: validated.size,
+      sha256: validated.sha256,
+      consumers: [...record.consumers].sort(),
+    };
+  });
+  return { schemaVersion: 1, manifestSequence, manifestSha256, resources };
+}
+
+function hashSegment(value) {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function versionDirectory(resource) {
+  return join(
+    STORE_DIRECTORY,
+    'versions',
+    hashSegment(resource.id),
+    hashSegment(resource.version),
+  );
+}
+
+function portablePath(segments) {
+  return segments.join('/');
+}
+
+async function ensureDirectories(root, relativeSegments) {
+  let current = root;
+  for (const segment of relativeSegments) {
+    current = join(current, segment);
+    await mkdir(current).catch(error => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+    const info = await lstat(current);
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new Error('Managed resource store contains an unsafe directory component');
+    }
+  }
+  return current;
+}
+
+async function prepareStore(root) {
+  const info = await lstat(root);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new TypeError('Managed resource root must be an existing real directory, not a link');
+  }
+  const canonicalRoot = await realpath(root);
+  await ensureDirectories(canonicalRoot, [STORE_DIRECTORY, 'staging']);
+  await ensureDirectories(canonicalRoot, [STORE_DIRECTORY, 'versions']);
+  return canonicalRoot;
+}
+
+async function inspectVersion(root, resource, relativeVersionDirectory, maxBytes) {
+  const target = join(root, relativeVersionDirectory, ...resource.path.split('/'));
+  let current = join(root, relativeVersionDirectory);
+  try {
+    const versionInfo = await lstat(current);
+    if (versionInfo.isSymbolicLink() || !versionInfo.isDirectory()) {
+      throw new Error('Version directory is not a regular managed directory');
+    }
+    for (const segment of resource.path.split('/').slice(0, -1)) {
+      current = join(current, segment);
+      const info = await lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) {
+        throw new Error('Versioned resource path contains an unsafe directory');
+      }
+    }
+    const before = await lstat(target);
+    if (before.isSymbolicLink() || !before.isFile() || before.size !== resource.size ||
+        before.size > maxBytes) {
+      throw new Error('Existing immutable resource version does not match its descriptor');
+    }
+    const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino ||
+          opened.size !== resource.size) {
+        throw new Error('Existing resource changed while it was being inspected');
+      }
+      const bytes = await handle.readFile();
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      if (digest !== resource.sha256.toLowerCase()) {
+        throw new Error('Existing immutable resource version has a different SHA-256 digest');
+      }
+    } finally {
+      await handle.close();
+    }
+    return target;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function stageAndPromote(resource, options) {
+  const {
+    root,
+    allowedOrigins,
+    maxBytes,
+    fetchImpl,
+    signal,
+    onProgress,
+  } = options;
+  const relativeVersionDirectory = versionDirectory(resource);
+  const existing = await inspectVersion(root, resource, relativeVersionDirectory, maxBytes);
+  if (existing) return portablePath([...relativeVersionDirectory.split(/[\\/]/), ...resource.path.split('/')]);
+
+  const storeStaging = join(root, STORE_DIRECTORY, 'staging');
+  const stageRoot = await mkdtemp(join(storeStaging, 'resource-'));
+  let reservedVersionDirectory = false;
+  try {
+    await downloadResource(resource, {
+      destination: stageRoot,
+      allowedOrigins,
+      maxBytes,
+      fetchImpl,
+      signal,
+      onProgress,
+    });
+
+    const versionParent = dirname(join(root, relativeVersionDirectory));
+    await ensureDirectories(root, [...relativeVersionDirectory.split(/[\\/]/).slice(0, -1)]);
+    const versionRoot = join(root, relativeVersionDirectory);
+    try {
+      await mkdir(versionRoot);
+      reservedVersionDirectory = true;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const raced = await inspectVersion(root, resource, relativeVersionDirectory, maxBytes);
+      if (!raced) throw new Error('A competing install left an incomplete immutable resource version');
+      await rm(stageRoot, { recursive: true, force: true });
+      return portablePath([...relativeVersionDirectory.split(/[\\/]/), ...resource.path.split('/')]);
+    }
+
+    const finalParentSegments = [
+      ...relativeVersionDirectory.split(/[\\/]/),
+      ...resource.path.split('/').slice(0, -1),
+    ];
+    await ensureDirectories(root, finalParentSegments);
+    const stagedFile = join(stageRoot, ...resource.path.split('/'));
+    const finalFile = join(root, relativeVersionDirectory, ...resource.path.split('/'));
+    await rename(stagedFile, finalFile);
+    await rm(stageRoot, { recursive: true, force: true });
+    return portablePath([...relativeVersionDirectory.split(/[\\/]/), ...resource.path.split('/')]);
+  } catch (error) {
+    if (reservedVersionDirectory) {
+      await rm(join(root, relativeVersionDirectory), { recursive: true, force: true }).catch(() => {});
+    }
+    await rm(stageRoot, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+function resourceStateFromInventory(inventory) {
+  return {
+    sequence: inventory.manifestSequence,
+    manifestSha256: inventory.manifestSha256,
+    resources: inventory.resources.map(item => ({
+      id: item.id,
+      version: item.version,
+      path: item.logicalPath,
+      size: item.size,
+      sha256: item.sha256,
+    })),
+  };
+}
+
+function descriptorMatches(left, right) {
+  return left.id === right.id &&
+    left.version === right.version &&
+    left.path === right.path &&
+    left.size === right.size &&
+    left.sha256.toLowerCase() === right.sha256.toLowerCase() &&
+    left.url === right.url;
+}
+
+async function persistNextInventory(nextInventory, persistInventory, currentInventory) {
+  // The consumer must implement this callback as one durable atomic commit.
+  // The expected state is supplied so adapters can reject stale concurrent writes.
+  await persistInventory(cloneJson(nextInventory), {
+    expectedManifestSequence: currentInventory.manifestSequence,
+    expectedManifestSha256: currentInventory.manifestSha256,
+  });
+}
+
+async function applyResourceBatch(resources, currentInventory, options) {
+  const {
+    root,
+    consumerId,
+    allowedOrigins,
+    maxResourceBytes,
+    ownerApprovedRemoval = false,
+    allowSharedUpdate = false,
+  } = options;
+  const canonicalRoot = await prepareStore(root);
+  const stagedResults = [];
+  const byId = new Map(currentInventory.resources.map(item => [item.id.toLowerCase(), item]));
+
+  for (const resource of resources) {
+    const validated = validateResource(resource, {
+      allowedOrigins,
+      maxBytes: maxResourceBytes,
+    });
+    const previous = byId.get(validated.id.toLowerCase());
+    if (previous && previous.version !== validated.version &&
+        previous.consumers.some(id => id !== consumerId) && !allowSharedUpdate) {
+      throw new Error(`Updating shared resource ${validated.id} requires allowSharedUpdate approval`);
+    }
+    const managedPath = await stageAndPromote(validated, {
+      root: canonicalRoot,
+      allowedOrigins,
+      maxBytes: maxResourceBytes,
+      fetchImpl: options.fetchImpl,
+      signal: options.signal,
+      onProgress: options.onProgress,
+    });
+    stagedResults.push({ resource: validated, managedPath, previous });
+  }
+
+  const nextInventory = cloneJson(currentInventory);
+  for (const staged of stagedResults) {
+    const { resource, managedPath, previous } = staged;
+    const consumers = [...new Set([...(previous?.consumers ?? []), consumerId])].sort();
+    const nextRecord = {
+      id: resource.id,
+      version: resource.version,
+      path: managedPath,
+      logicalPath: resource.path,
+      size: resource.size,
+      sha256: resource.sha256.toLowerCase(),
+      consumers,
+      ownerApprovedRemoval: ownerApprovedRemoval || previous?.ownerApprovedRemoval === true,
+    };
+    const existingIndex = nextInventory.resources.findIndex(item => item.id.toLowerCase() === resource.id.toLowerCase());
+    if (existingIndex >= 0) nextInventory.resources[existingIndex] = nextRecord;
+    else nextInventory.resources.push(nextRecord);
+  }
+  nextInventory.resources.sort((a, b) => a.id.localeCompare(b.id));
+  return { canonicalRoot, nextInventory, stagedResults };
+}
+
+/**
+ * Install one descriptor taken from a caller-verified signed manifest.
+ * The payload is stored under an immutable versioned directory. The owning
+ * consumer's inventory callback is the activation/ownership commit point.
+ */
+export async function installResource(resource, options = {}) {
+  const {
+    verifiedManifest,
+    inventory,
+    persistInventory,
+    root,
+    consumerId,
+    allowedOrigins,
+    maxResourceBytes = DEFAULT_MAX_RESOURCE_BYTES,
+  } = options;
+  assertConsumerId(consumerId);
+  if (typeof persistInventory !== 'function') throw new TypeError('A durable persistInventory callback is required');
+  if (typeof root !== 'string' || root.length === 0) throw new TypeError('An application-owned managed resource root is required');
+  if (!Array.isArray(allowedOrigins) || allowedOrigins.length === 0) throw new TypeError('An explicit approved-origin list is required');
+  if (!Number.isSafeInteger(maxResourceBytes) || maxResourceBytes < 1) throw new RangeError('Maximum resource size must be a positive safe integer');
+  assertObject(verifiedManifest, 'Caller-verified manifest');
+  if (!verifiedManifest.manifest || !Array.isArray(verifiedManifest.manifest.resources)) throw new TypeError('Caller-verified manifest resources are required');
+  const validatedInventory = validateInventory(inventory ?? { schemaVersion: 1, resources: [] }, maxResourceBytes);
+  const validatedResource = validateResource(resource, { allowedOrigins, maxBytes: maxResourceBytes });
+  const signedResource = verifiedManifest.manifest.resources.find(item => item.id === validatedResource.id);
+  if (!signedResource || !descriptorMatches(signedResource, validatedResource)) {
+    throw new Error('Resource descriptor is not present in the caller-verified manifest');
+  }
+  const currentState = resourceStateFromInventory(validatedInventory);
+  const plan = planResourceUpdate(currentState, verifiedManifest, { allowedOrigins, maxResourceBytes });
+  const id = validatedResource.id.toLowerCase();
+  const subsetPlan = {
+    ...plan,
+    install: plan.install.filter(item => item.id.toLowerCase() === id),
+    update: plan.update.filter(item => item.id.toLowerCase() === id),
+    unchanged: plan.unchanged.filter(item => item.id.toLowerCase() === id),
+    // A single-resource install does not advance the manifest acceptance point.
+    sequence: validatedInventory.manifestSequence,
+    manifestSha256: validatedInventory.manifestSha256,
+  };
+  if (![...subsetPlan.install, ...subsetPlan.update, ...subsetPlan.unchanged].length) {
+    throw new Error('Requested resource is not part of the verified update plan');
+  }
+  const result = await updateResources(subsetPlan, {
+    ...options,
+    inventory: validatedInventory,
+    advanceManifestState: false,
+  });
+  return result.installed.find(item => item.id.toLowerCase() === id) ?? {
+    id: validatedResource.id,
+    path: validatedInventory.resources.find(item => item.id.toLowerCase() === id)?.path,
+    status: 'already-installed',
+  };
+}
+
+/**
+ * Stage all changed resources first, then atomically persist the complete new
+ * inventory as the activation point. A failed staging step leaves the previous
+ * inventory active; unreferenced version directories are harmless orphans.
+ */
+export async function updateResources(plan, options = {}) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan) || plan.schemaVersion !== 1) {
+    throw new TypeError('A resource update plan is required');
+  }
+  const {
+    root,
+    consumerId,
+    inventory,
+    persistInventory,
+    allowedOrigins,
+    maxResourceBytes = DEFAULT_MAX_RESOURCE_BYTES,
+    advanceManifestState = true,
+  } = options;
+  assertConsumerId(consumerId);
+  if (typeof root !== 'string' || root.length === 0) throw new TypeError('An application-owned managed resource root is required');
+  if (typeof persistInventory !== 'function') throw new TypeError('A durable atomic persistInventory callback is required');
+  if (!Array.isArray(allowedOrigins) || allowedOrigins.length === 0) throw new TypeError('An explicit approved-origin list is required');
+  if (!Number.isSafeInteger(maxResourceBytes) || maxResourceBytes < 1) throw new RangeError('Maximum resource size must be a positive safe integer');
+  const currentInventory = validateInventory(inventory ?? { schemaVersion: 1, resources: [] }, maxResourceBytes);
+  if (plan.currentSequence !== currentInventory.manifestSequence ||
+      (plan.currentManifestSha256 ?? null) !== currentInventory.manifestSha256) {
+    throw new Error('Resource update plan is stale; reload inventory and plan again');
+  }
+  if (!Array.isArray(plan.install) || !Array.isArray(plan.update) ||
+      !Array.isArray(plan.unchanged) || !Array.isArray(plan.verifiedResources)) {
+    throw new TypeError('Resource update plan is missing required descriptor lists');
+  }
+  if (advanceManifestState) {
+    if (!Number.isSafeInteger(plan.sequence) || plan.sequence < 1 ||
+        typeof plan.manifestSha256 !== 'string' || !SHA256_PATTERN.test(plan.manifestSha256)) {
+      throw new TypeError('Update plan must carry a verified manifest sequence and digest');
+    }
+    if (plan.sequence < currentInventory.manifestSequence) throw new Error('Resource update plan attempts manifest rollback');
+    if (plan.sequence === currentInventory.manifestSequence && currentInventory.manifestSequence > 0 &&
+        plan.manifestSha256.toLowerCase() !== currentInventory.manifestSha256.toLowerCase()) {
+      throw new Error('Resource update plan reuses a manifest sequence with a different digest');
+    }
+  }
+
+  const verifiedById = new Map(plan.verifiedResources.map(item => [item.id.toLowerCase(), item]));
+  const changed = [...plan.install, ...plan.update];
+  const changedIds = new Set();
+  for (const descriptor of changed) {
+    const signed = verifiedById.get(descriptor.id.toLowerCase());
+    if (!signed || !descriptorMatches(signed, descriptor)) {
+      throw new Error(`Changed resource ${descriptor.id} is not in the verified manifest plan`);
+    }
+    if (changedIds.has(descriptor.id.toLowerCase())) throw new Error(`Duplicate changed resource: ${descriptor.id}`);
+    changedIds.add(descriptor.id.toLowerCase());
+  }
+
+  const existingById = new Map(currentInventory.resources.map(item => [item.id.toLowerCase(), item]));
+  for (const descriptor of plan.unchanged) {
+    const existing = existingById.get(descriptor.id.toLowerCase());
+    if (!existing || existing.version !== descriptor.version ||
+        existing.logicalPath !== descriptor.path || existing.size !== descriptor.size ||
+        existing.sha256.toLowerCase() !== descriptor.sha256.toLowerCase()) {
+      throw new Error(`Unchanged resource ${descriptor.id} is missing or differs from the active inventory`);
+    }
+  }
+
+  const { nextInventory, stagedResults } = await applyResourceBatch(changed, currentInventory, {
+    ...options,
+    root,
+    consumerId,
+    allowedOrigins,
+    maxResourceBytes,
+  });
+  for (const descriptor of plan.unchanged) {
+    const stored = nextInventory.resources.find(item => item.id.toLowerCase() === descriptor.id.toLowerCase());
+    if (!stored.consumers.includes(consumerId)) stored.consumers.push(consumerId);
+    stored.consumers.sort();
+  }
+  if (advanceManifestState) {
+    nextInventory.manifestSequence = plan.sequence;
+    nextInventory.manifestSha256 = plan.manifestSha256.toLowerCase();
+  }
+  const finalInventory = validateInventory(nextInventory, maxResourceBytes);
+  await persistNextInventory(finalInventory, persistInventory, currentInventory);
+
+  return {
+    installed: stagedResults.map(item => ({
+      id: item.resource.id,
+      version: item.resource.version,
+      path: item.managedPath,
+      logicalPath: item.resource.path,
+      status: item.previous ? 'updated' : 'installed',
+    })),
+    unchanged: plan.unchanged.map(item => item.id),
+    removalCandidates: (plan.removalCandidates ?? []).map(item => item.id),
+    inventory: finalInventory,
+  };
+}
