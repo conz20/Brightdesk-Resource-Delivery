@@ -27,7 +27,7 @@ No customer documents, telemetry, advertisements, analytics, accounts, cloud sto
 - **resource-update-plan.mjs:** deterministic install/update/unchanged/removal-candidate planning. Missing manifest entries are not automatically deleted.
 - **Batch resource updater:** stages every changed payload before one inventory activation commit, requires owner approval for changes to resources claimed by other products, and prevents partial updates from advancing the manifest sequence.
 - **resource-installer.mjs:** single-resource installation into immutable versioned storage. It requires the shared store lock and a fresh inventory read, rechecks the complete inventory fingerprint before downloading, verifies existing payloads before reuse, and publishes new payloads with an atomic no-clobber hard link. A consuming product cannot set the resource-owner removal approval flag during installation.
-- **resource-uninstaller.mjs:** read-only dry-run, consumer-claim release and deletion of exact unchanged files only inside Resource Delivery's managed version store.
+- **resource-uninstaller.mjs:** read-only dry-run, consumer-claim release, deletion of exact unchanged files only inside Resource Delivery's managed version store, and locked inventory read-back before reporting a successful removal.
 - **resource-inventory-fingerprint.mjs:** canonical JSON SHA-256 fingerprints for atomic inventory compare-and-swap adapters.
 - **resource-recovery.mjs:** conservative cleanup of old, validly marked staging directories; unknown entries and unreferenced immutable version directories are retained.
 
