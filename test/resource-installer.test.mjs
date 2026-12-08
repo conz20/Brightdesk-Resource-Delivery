@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installResource, updateResources } from '../src/resource-installer.mjs';
 import { planResourceUpdate } from '../src/resource-update-plan.mjs';
+import { fingerprintResourceInventory } from '../src/resource-inventory-fingerprint.mjs';
 import { makeVerifiedManifest } from './helpers/verified-manifest.mjs';
 
 const origin = 'https://resources.brightdesk.example';
@@ -92,6 +93,7 @@ test('applies a multi-resource update with one inventory activation after every 
   const inventory = emptyInventory();
   const resources = [descriptor('language-en-AU', 'language bytes'), descriptor('font-ui', 'font bytes')];
   let persisted;
+  let expectedState;
   try {
     const plan = planResourceUpdate(
       { sequence: 0, manifestSha256: null, resources: [] },
@@ -99,12 +101,13 @@ test('applies a multi-resource update with one inventory activation after every 
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
     const result = await updateResources(plan, {
-      ...options(root, inventory, async value => { persisted = value; }, async url => {
+      ...options(root, inventory, async (value, expected) => { persisted = value; expectedState = expected; }, async url => {
         const id = new URL(url).pathname.split('/').pop().replace('.bin', '');
         return responseFor(id === 'language-en-AU' ? 'language bytes' : 'font bytes');
       }),
     });
     assert.equal(persisted.manifestSequence, 1);
+    assert.equal(expectedState.expectedInventorySha256, fingerprintResourceInventory(inventory));
     assert.equal(persisted.manifestSha256, manifest(resources, 1).manifestSha256);
     assert.deepEqual(persisted.resources.map(item => item.id), ['font-ui', 'language-en-AU']);
     assert.equal(result.installed.length, 2);
@@ -205,7 +208,8 @@ test('installs only the explicitly selected resource from a larger verified mani
     assert.equal(result.id, 'selected');
     assert.deepEqual(persisted.resources.map(item => item.id), ['selected']);
     await readFile(join(root, result.path));
-    await assert.rejects(readFile(join(root, '.brightdesk-resource-store', 'versions', 'not-created')));
+    const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
+    await assert.rejects(readFile(join(root, '.brightdesk-resource-store', 'versions', hash('other'), hash('1.0.0'), 'packs', 'other.bin')), { code: 'ENOENT' });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
