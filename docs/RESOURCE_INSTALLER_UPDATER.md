@@ -43,7 +43,7 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 `installResource(resource, options)`
 
 - Requires the descriptor to exactly match an entry in the caller-verified manifest.
-- Writes into `.brightdesk-resource-store/versions/<sha256(resource.id)>/<sha256(resource.version)>/<logicalPath>`; it does not overwrite a previous version in place.
+- Writes into `.brightdesk-resource-store/versions/<sha256(NFC-lowercase(resource.id))>/<sha256(resource.version)>/<logicalPath>`; it does not overwrite a previous version in place.
 - Reuses an existing version only after checking file type, size and SHA-256.
 - Adds the consumer claim to the inventory after the payload is verified and staged.
 - Does not advance the inventory's accepted manifest sequence when installing only one item from a larger manifest.
@@ -69,7 +69,7 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 - `releaseOnly`: another consumer still claims the resource.
 - `retainByOwner`: last consumer is released, but the owner has not approved physical removal.
 
-`uninstallResources(plan, options)` requires `getCurrentInventory`, `withInventoryLock` and `persistInventory` callbacks, and revalidates the inventory snapshot while the shared cross-process lock is held. It rejects copied or reconstructed uninstall plan objects and requires the exact canonical inventory fingerprint created by the dry-run. It only considers paths under `.brightdesk-resource-store/versions/<sha256(resource.id)>/<sha256(resource.version)>/<logicalPath>`. Both 64-character hash segments must match the inventory resource ID and version, and the physical path suffix must exactly match the recorded logical path. Before unlinking, it checks every directory component, rejects links and non-regular files, and verifies the exact file size and SHA-256. It deletes individual files only; it does not recursively delete directories.
+`uninstallResources(plan, options)` requires `getCurrentInventory`, `withInventoryLock` and `persistInventory` callbacks, and revalidates the inventory snapshot while the shared cross-process lock is held. It rejects copied or reconstructed uninstall plan objects and requires the exact canonical inventory fingerprint created by the dry-run. It only considers paths under `.brightdesk-resource-store/versions/<sha256(NFC-lowercase(resource.id))>/<sha256(resource.version)>/<logicalPath>`. Both 64-character hash segments must match the NFC-normalised, lowercased resource ID and NFC-normalised version, and the physical path suffix must exactly match the recorded logical path. Before unlinking, it checks every directory component, rejects links and non-regular files, and verifies the exact file size and SHA-256. It deletes individual files only; it does not recursively delete directories.
 
 The persistence adapter receives `expectedManifestSequence`, `expectedManifestSha256` and `expectedInventorySha256`. The fingerprint is deterministic JSON SHA-256 with recursively sorted object keys and preserved array order; use `fingerprintResourceInventory()` rather than inventing a second serialization. If deletion succeeds but inventory persistence fails, the next run treats the missing file as already removed and can safely finish the inventory update.
 
