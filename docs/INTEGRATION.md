@@ -36,6 +36,20 @@ The inventory adapter must:
 
 Resource Delivery passes `expectedManifestSequence`, `expectedManifestSha256` and `expectedInventorySha256` to `persistInventory(nextInventory, expectedState)`. Plans carry that inventory fingerprint; update execution re-reads the inventory under the shared lock and refuses a stale snapshot before downloading. The host adapter must check all three against its current stored state before committing. A normal file write without an atomic replacement/CAS and locking strategy is not sufficient.
 
+
+## Downloader response and destination contract
+
+`downloadResource(resource, options)` performs a GET to the exact descriptor URL with redirects disabled, `Accept: application/octet-stream` and `Accept-Encoding: identity`.
+
+- Only HTTP `200` is accepted. Redirects, partial-content responses and all other status codes are rejected.
+- `Content-Encoding` must be absent or `identity`. Encoded responses are rejected rather than relying on transparent transport decompression.
+- If `Content-Length` is present, it must be decimal digits and exactly equal the signed descriptor size. Independently, the streamed byte count must exactly equal that size and the SHA-256 must match.
+- The destination root must be a real directory, not a symlink. Symlinked path components and symlink/non-regular final targets are rejected.
+- An existing regular file is not overwritten. After the temporary file is fully verified and synced, the final name is created by an atomic no-clobber hard link. A target created concurrently causes the download to fail without replacing that file. The temporary and final names are kept in the same directory so the link is on the same filesystem.
+- A filesystem that does not support the no-clobber hard-link operation cannot complete the installation; this is a deliberate fail-closed behavior until that target platform is qualified.
+
+The caller must use an application-owned destination that untrusted local processes cannot modify. The no-clobber link protects the final filename from replacement; it does not make a directory writable by an attacker safe against every parent-directory race.
+
 ## Plan and update
 
 1. Call `verifySignedManifest` with exact manifest bytes, detached signature, the caller-pinned public key, approved origins, and previously accepted sequence/digest.
