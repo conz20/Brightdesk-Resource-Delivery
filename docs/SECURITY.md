@@ -29,11 +29,13 @@ The filesystem code assumes the designated resource root and inventory are not w
 
 ### Download and install
 
-- Exact HTTPS origin allowlist; credentials, query strings, fragments and redirects are rejected.
+- Exact HTTPS origin allowlist; credentials, query strings, fragments and redirects are rejected. Only HTTP 200 is accepted; partial-content and other 2xx responses are rejected.
+- The request asks for identity content encoding and rejects compressed/encoded responses so transport decoding cannot silently change the bytes being checked.
 - A supplied HTTP Content-Length must contain decimal digits only and exactly match the descriptor size.
 - Resource size is positive and bounded by both the descriptor and the caller's configured maximum.
 - Portable relative paths reject traversal, absolute paths, Windows drive paths, reserved device names and invalid filename characters.
 - Downloads stream to an exclusive temporary file with restrictive permissions. Exact byte count and SHA-256 are checked before the file is synced and closed.
+- A pre-existing destination file is rejected. Final installation uses an atomic no-clobber hard link, so a target created by another process during download is not overwritten. Filesystems that cannot create the required hard link fail closed.
 - Abort signal and progress callback are supported; failed downloads remove their temporary file.
 - Installed payloads are written to immutable version directories under `.brightdesk-resource-store/versions/<id-hash>/<version-hash>/...`; active versions are not overwritten in place.
 - Existing version files are rechecked for regular-file type, exact size and SHA-256 before reuse.
