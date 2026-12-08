@@ -1,4 +1,5 @@
 import { validateResource } from './resource-manifest.mjs';
+import { isVerifiedManifest } from './signed-manifest.mjs';
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
@@ -87,6 +88,9 @@ export function planResourceUpdate(currentState, verifiedManifest, options = {})
 
   const current = validateState(currentState, maxResourceBytes);
   assertObject(verifiedManifest, 'Verified manifest');
+  if (!isVerifiedManifest(verifiedManifest)) {
+    throw new TypeError('Verified manifest must be returned by verifySignedManifest');
+  }
   if (!Number.isSafeInteger(verifiedManifest.sequence) || verifiedManifest.sequence < 1) {
     throw new TypeError('Verified manifest sequence must be a positive safe integer');
   }
