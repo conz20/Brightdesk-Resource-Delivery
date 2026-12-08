@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    name: Node.js 24.22.3 checks
+    name: Node.js 26.14.0 checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -25,6 +25,6 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: 24.22.3
+          node-version: 26.14.0
       - name: Verify pinned runtime, syntax and tests
         run: npm run verify
