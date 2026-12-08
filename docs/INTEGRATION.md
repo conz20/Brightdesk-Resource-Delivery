@@ -71,6 +71,10 @@ Call `installResource(resource, options)` only with a descriptor from the object
 
 A single-resource install does not advance the accepted manifest sequence for a larger manifest. The product should commit accepted sequence/digest only when the complete verified manifest/resource update policy has been accepted.
 
+The installer also requires the same cross-process `withResourceStoreLock(operation)` and `getCurrentInventory()` adapters used by every consumer of the shared store. Supply the inventory snapshot used to create the install plan; while holding the lock, Resource Delivery reloads the inventory and rejects the request before downloading if its complete fingerprint has changed. The consumer must supply `persistInventory(nextInventory, expectedState)` as a durable atomic compare-and-swap operation.
+
+The install call cannot grant `ownerApprovedRemoval`. New resources are recorded with that flag set to `false`; an existing trusted inventory value is preserved. Only the resource owner's separate approval process may set that flag. Publishing a new immutable version uses a no-clobber hard link from the staging directory; an existing target is never overwritten.
+
 ## Resource uninstall
 
 Application removal and resource removal are separate:
