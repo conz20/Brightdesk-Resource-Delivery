@@ -34,11 +34,11 @@ See the resource lifecycle contract in docs/RESOURCE_INSTALLER_UPDATER.md for AP
 
 The installer, updater and uninstaller use one consumer-owned JSON inventory containing manifest sequence/digest, resource ID/version, physical managed path, logical path, byte size, SHA-256, consumer claims and owner removal approval.
 
-The product must provide a persistInventory(nextInventory, expectedState) callback that performs one durable atomic write or compare-and-swap. Resource Delivery supplies the expected prior manifest sequence and digest. A plain non-atomic write is not sufficient. The inventory must be stored in an application-owned location not writable by untrusted local processes; it must never be reconstructed by scanning files.
+The product must provide a persistInventory(nextInventory, expectedState) callback that performs one durable atomic write or compare-and-swap. Resource Delivery supplies the expected prior manifest sequence, digest and canonical full-inventory fingerprint; fingerprintResourceInventory() is exported for the adapter. A plain non-atomic write is not sufficient. The inventory must be stored in an application-owned location not writable by untrusted local processes; it must never be reconstructed by scanning files.
 
 Multi-resource updates stage every changed payload first and then make the inventory change in one commit. A failure during staging leaves the old inventory active. A completed version directory can remain unreferenced after a later batch failure; automated staging/orphan recovery is still outstanding.
 
-Uninstall planning separates shared resources, owner-retained resources and files eligible for removal. The uninstaller only deletes exact digest-matching regular files whose inventory path is inside .brightdesk-resource-store/versions/. Modified files, symlinks, unsafe path components and customer files are left untouched. Empty directories are intentionally retained.
+Uninstall planning separates shared resources, owner-retained resources and files eligible for removal. Execution reloads the inventory under a cross-process lock shared by all products using the resource store, rejecting stale dry-run plans before deleting anything. The uninstaller only deletes exact digest-matching regular files whose inventory path is inside .brightdesk-resource-store/versions/. Modified files, symlinks, unsafe path components and customer files are left untouched. Empty directories are intentionally retained.
 
 ## Application installer boundary
 
