@@ -1,107 +1,66 @@
 # Brightdesk Resource Delivery
 
-Shared, secure resource downloading and installation infrastructure for Brightdesk.
+Shared, secure resource downloading, installation, updating and ownership-checked cleanup infrastructure for Brightdesk.
 
-> **Status: initial foundation — not production-approved.** The Node.js implementation verifies caller-pinned Ed25519-signed manifests, checks expiry and sequence/digest rollback state, validates resource descriptors and allowlisted HTTPS origins, checks exact size and SHA-256, supports cancellation and progress callbacks, and streams bytes into an exclusive temporary file before installation. Product integration, production key distribution/rotation, filesystem race hardening, cross-platform qualification, recovery and release approval remain outstanding.
+> **Status: implementation foundation on a draft pull request — not production-approved.** This repository now contains the signed-manifest verifier and downloader, deterministic update planner, immutable versioned resource installer, batch resource updater and ownership-aware resource uninstaller. Exact pinned-runtime verification, an atomic inventory adapter, crash/orphan recovery, Windows/macOS/Linux qualification, signing-key operations and product integration remain outstanding.
 
-## Purpose
+## Purpose and ownership
 
-Provide one reviewed implementation for retrieving Brightdesk-approved, non-customer-content resources. Intended resource classes include official language packs, approved fonts and approved Brightdesk resource payloads. Each consumer remains responsible for its product UI and resource-specific policy.
+This is private engineering infrastructure, not an eleventh Brightdesk product. It manages approved, non-customer-content resources such as language packs, approved fonts and other owner-approved payloads.
 
-This is private engineering infrastructure, not an eleventh Brightdesk product.
+- **Resource Delivery:** signed-manifest verification, approved-origin transport, bounded downloads, integrity checks, immutable resource storage, update planning/application and ownership-checked resource cleanup.
+- **Brightdesk-Suite and the ten products:** own desktop application installers, application updaters, application uninstallers, release UX, channels, version policy and platform packaging.
+- **Brightdesk-Localization:** owns language catalogues, locale metadata, translations, dictionaries, provenance and licensing.
+- **Brightdesk-Fonts:** owns the font catalogue, binaries, provenance and licensing.
+- **Brightdesk-Voice:** owns speech capability and model selection; Resource Delivery may transport only approved model payloads.
+- **Brightdesk-Release-Tools:** owns release artifact and release-manifest auditing.
+- **Brightdesk-Engine:** remains local/offline and is not given a network client.
+- **Brightdesk-Services:** remains optional and is never a required customer runtime dependency.
 
-## Ownership boundaries
+No customer documents, telemetry, advertisements, analytics, accounts, cloud storage, collaboration, remote AI or arbitrary third-party URLs are permitted.
 
-- **Resource Delivery:** approved-resource transport, origin allowlisting, descriptor and signature verification, bounded downloads, safe staging, resource installation, resource update planning, activation, recovery and ownership-checked resource cleanup. It does not install, update or uninstall the Brightdesk desktop applications.
-- **Brightdesk Fonts:** font catalogue, font binaries, source provenance and licence/redistribution decisions.
-- **Brightdesk Engine:** local language-processing engine and runtime APIs; it must not become a network client.
-- **Brightdesk Suite and products:** application installation/update/uninstall UX, application binaries, user settings, product-specific resource selection, status messages and integration.
-- **Brightdesk-Services:** optional experimental owner-operated infrastructure; never a required customer runtime dependency.
+## Implemented modules
 
-The downloader does not approve a resource merely because its metadata is valid. The owning repository must supply a reviewed descriptor and an exact list of approved origins. The planned installer, updater and uninstaller responsibilities, safety rules, API direction and acceptance tests are defined in [Resource installer, updater and uninstaller contract](docs/RESOURCE_INSTALLER_UPDATER.md). These installer/updater/uninstaller APIs are design targets and are not yet implemented.
+- **resource-manifest.mjs:** descriptor validation and safe portable relative paths.
+- **signed-manifest.mjs:** Ed25519 verification, expiry, key identity and sequence/digest rollback checks.
+- **resource-downloader.mjs:** bounded HTTPS download, no redirects, streaming, progress, cancellation, exact size and SHA-256.
+- **resource-update-plan.mjs:** deterministic install/update/unchanged/removal-candidate planning. Missing manifest entries are not automatically deleted.
+- **resource-installer.mjs:** immutable versioned storage, single-resource installation and batch updates. Changed files are staged before the active inventory is persisted.
+- **resource-uninstaller.mjs:** read-only dry-run, consumer-claim release and deletion of exact unchanged files only inside Resource Delivery's managed version store.
 
-## Uninstall safety
+See the resource lifecycle contract in docs/RESOURCE_INSTALLER_UPDATER.md for API signatures, inventory format, ownership rules and current limitations.
 
-Resource cleanup must use an explicit ownership inventory, not broad folder deletion. A product may release only its own claim on a shared resource; the shared payload remains while another product still uses it. Modified files, unknown files, user documents, paths outside the managed root, symlinks and Windows reparse points must be left untouched. A dry-run removal plan is required before cleanup. Product application uninstallers remain in the individual product repositories.
+## Inventory and persistence
 
-## Security model
+The installer, updater and uninstaller use one consumer-owned JSON inventory containing manifest sequence/digest, resource ID/version, physical managed path, logical path, byte size, SHA-256, consumer claims and owner removal approval.
 
-- Ed25519 signatures are checked against a caller-supplied trusted public-key map before a manifest is parsed.
-- Manifest expiry, key identifier, schema version and caller-supplied sequence/digest rollback state are checked.
-- A sequence number is bound to the SHA-256 digest of the exact signed manifest bytes. Reusing a sequence for different bytes is rejected.
-- HTTPS only; exact origin allowlisting is mandatory.
-- Redirects, credentials, URL query strings and fragments are rejected.
-- Resource size is bounded by both the descriptor and a caller-configured maximum.
-- Any supplied HTTP Content-Length must be decimal digits and match the descriptor exactly.
-- SHA-256 and exact byte length must match before installation.
-- Resource paths must be portable safe relative paths; traversal, absolute paths, Windows device names and symlinks are rejected.
-- Downloads are streamed into an exclusive temporary file in the destination directory. The file is synced and closed before rename.
-- Abort signals and progress callbacks are supported.
-- Failed or unverified downloads are not installed.
-- No arbitrary third-party URL input, telemetry, advertising, accounts, cloud storage, customer document upload or remote AI.
-- Installed resources must remain usable offline.
+The product must provide a persistInventory(nextInventory, expectedState) callback that performs one durable atomic write or compare-and-swap. Resource Delivery supplies the expected prior manifest sequence and digest. A plain non-atomic write is not sufficient. The inventory must be stored in an application-owned location not writable by untrusted local processes; it must never be reconstructed by scanning files.
 
-The verifier does not distribute or rotate trusted public keys. Consumers must persist the latest accepted sequence and the SHA-256 digest returned as `manifestSha256`, then provide both as `minimumSequence` and `minimumManifestSha256` on each verification. Passing `minimumSequence: 0` on every call disables effective rollback protection. The current implementation is an initial security foundation, not a complete production installer, resource updater or uninstaller. See the [Node.js runtime pin](docs/RUNTIME_PIN.md), [security policy](SECURITY.md), [signed manifest format](docs/SIGNED_MANIFESTS.md), [resource descriptor contract](docs/RESOURCE_DESCRIPTOR.md), [security and threat model](docs/SECURITY.md), [architecture](docs/ARCHITECTURE.md), [consumer integration contract](docs/INTEGRATION.md), the [CI runner blocker and zero-paid fallback](docs/CI_RUNNER_BLOCKER.md), and the [RuntimeFilesDownloader reference review](docs/REFERENCE_REVIEW.md).
+Multi-resource updates stage every changed payload first and then make the inventory change in one commit. A failure during staging leaves the old inventory active. A completed version directory can remain unreferenced after a later batch failure; automated staging/orphan recovery is still outstanding.
+
+Uninstall planning separates shared resources, owner-retained resources and files eligible for removal. The uninstaller only deletes exact digest-matching regular files whose inventory path is inside .brightdesk-resource-store/versions/. Modified files, symlinks, unsafe path components and customer files are left untouched. Empty directories are intentionally retained.
+
+## Application installer boundary
+
+This repository does not install, update or uninstall Pages, Sheets, Decks, Notes, Database, Forms, Lists, Planner, To Do or Workspace. Their application installers/updaters/uninstallers belong in their respective product repositories. Resource Delivery only manages shared resource payloads used by those applications.
 
 ## Development
 
-Requirements: Node.js **24.22.3**.
+Requirements: Node.js 24.22.3.
 
-```sh
-node --version
-npm run verify
-```
+Run node --version and npm run verify from a checkout. There are no runtime or development package dependencies. The verify script enforces the exact runtime, checks syntax for all modules and runs the Node built-in test suite. Previous runner-allocation failures occurred before any Actions job steps executed. Do not treat a test suite as passing unless its exact-head run is recorded.
 
-There are no runtime or development package dependencies. `npm run verify` enforces the exact Node.js 24.22.3 pin before checking syntax and running the full suite. If you are using another Node version for a compatibility smoke test only, run `npm run check && npm test`; that does not count as the required pinned-runtime verification. The tests use Node's built-in test runner and local response objects; they do not contact external services. The test suite covers Ed25519 signatures, manifest freshness and sequence/digest rollback checks, same-sequence equivocation, manifest/resource validation, redirect and status rejection, size/hash verification, cancellation, progress, portable paths and symlink rejection.
+## Production release gates
 
-## Current API
+Do not integrate or release this package to customer applications until:
 
-```js
-import { verifySignedManifest, downloadResource } from '@brightdesk/resource-delivery';
+1. The full suite passes on the exact pinned Node.js runtime at the exact PR head.
+2. Windows, macOS and Linux filesystem, link/reparse-point, replacement, cancellation, permission, disk-full and crash tests pass.
+3. The product-provided inventory adapter is implemented, durable, atomic and concurrency-safe.
+4. Staging/orphan recovery and interrupted-uninstall recovery are implemented and verified.
+5. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery are approved.
+6. Resource owners approve provenance, licences and redistribution terms.
+7. One low-risk consumer integrates the package with offline, rollback and restart tests.
+8. Human security and release approval is recorded.
 
-const verified = verifySignedManifest({
-  manifestBytes, // exact UTF-8 bytes from the official Brightdesk location
-  signature, // detached Ed25519 signature in Base64
-  keyId: 'brightdesk-resource-key-2026',
-  trustedKeys: new Map([
-    ['brightdesk-resource-key-2026', trustedPublicKey],
-  ]),
-  allowedOrigins: ['https://resources.brightdesk.example'],
-  minimumSequence: lastAcceptedSequence,
-  minimumManifestSha256: lastAcceptedManifestSha256,
-});
-
-// Store both values only after accepting this verified manifest.
-const nextAcceptedSequence = verified.sequence;
-const nextAcceptedManifestSha256 = verified.manifestSha256;
-
-const resource = verified.manifest.resources.find(
-  item => item.id === 'en-AU-dictionary',
-);
-
-const result = await downloadResource(resource, {
-  destination: '/path/to/brightdesk-resources',
-  allowedOrigins: ['https://resources.brightdesk.example'],
-  maxBytes: 10 * 1024 * 1024,
-  onProgress: ({ received, total }) => {
-    // Report progress in the calling product.
-  },
-  signal: abortController.signal,
-});
-```
-
-For a fresh install, use `minimumSequence: 0` and omit `minimumManifestSha256`. The example hostname, key identifier, public key and resource metadata are placeholders. This is an API shape only, not a live Brightdesk service or production trust configuration.
-
-## Release gates
-
-Do not integrate this package into customer applications or describe resource delivery as production-ready until:
-
-1. The production signing-key ceremony, trusted-key distribution, rotation, revocation and recovery processes are approved.
-2. Platform-specific filesystem behavior, symlink/reparse-point handling, replacement semantics and crash recovery are tested on Windows, macOS and Linux.
-3. Redirect, origin, malformed response, truncation, oversized body, cancellation and disk-failure cases are covered.
-4. Resource owners approve each payload's provenance, licence and redistribution terms.
-5. Resource uninstall ownership, shared-consumer protection, dry-run review and interrupted-cleanup recovery pass on all supported platforms.
-6. Consumers integrate one at a time with offline-use and rollback tests.
-7. Exact-head CI passes on supported platforms and a human approves the release.
-
-No product repository is changed by this foundation PR.
+No production key, live resource endpoint or real resource payload is included in this foundation.
