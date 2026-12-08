@@ -24,7 +24,7 @@ const descriptor = (id, content, overrides = {}) => {
     ...overrides,
   };
 };
-const manifest = (resources, sequence = 1) => makeVerifiedManifest(resources, { sequence });
+const manifest = (resources, sequence = 1, options = {}) => makeVerifiedManifest(resources, { sequence, ...options });
 const emptyInventory = () => ({ schemaVersion: 1, manifestSequence: 0, manifestSha256: null, resources: [] });
 const options = (root, inventory, persistInventory, fetchImpl) => ({
   root,
@@ -211,6 +211,37 @@ test('installs only the explicitly selected resource from a larger verified mani
     await readFile(join(root, result.path));
     const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
     await assert.rejects(readFile(join(root, '.brightdesk-resource-store', 'versions', hash('other'), hash('1.0.0'), 'packs', 'other.bin')), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('rechecks signed-manifest expiry after downloads and before inventory activation', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('expires-during-transfer', 'payload');
+  let clock = Date.now();
+  let persisted = false;
+  const issuedAt = new Date(clock - 1000).toISOString();
+  const expiresAt = new Date(clock + 5000).toISOString();
+  t.mock.method(Date, 'now', () => clock);
+  try {
+    const verified = manifest([resource], 1, {
+      issuedAt,
+      expiresAt,
+      now: clock,
+    });
+    const plan = planResourceUpdate(
+      { sequence: 0, manifestSha256: null, resources: [] },
+      verified,
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    await assert.rejects(updateResources(plan, {
+      ...options(root, emptyInventory(), async () => { persisted = true; }, async () => {
+        clock = Date.parse(expiresAt) + 1;
+        return responseFor('payload');
+      }),
+    }), /planResourceUpdate/i);
+    assert.equal(persisted, false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
