@@ -51,7 +51,7 @@ This repository does not install, update or uninstall Pages, Sheets, Decks, Note
 
 Requirements: Node.js 26.14.0.
 
-Run node --version and npm run verify from a checkout. There are no runtime or development package dependencies. The verify script enforces the exact runtime, checks syntax for all modules and runs the Node built-in test suite. Previous runner-allocation failures occurred before any Actions job steps executed. Do not treat a test suite as passing unless its exact-head run is recorded.
+Run node --version and npm run verify from a checkout. There are no runtime or development package dependencies. The verify script enforces the exact runtime, checks syntax for all modules and runs the Node built-in test suite. The GitHub Actions Quality workflow uses the same verification command on sequential Ubuntu 24.04, Windows Server 2025 and macOS 26 Apple Silicon runners with exact Node.js 26.14.0. Draft pull requests skip all runner jobs. The three-platform checks remain unverified until every exact-head matrix job completes successfully; do not treat a workflow skip or a test declaration as a passing test.
 
 ## Production release gates
 
