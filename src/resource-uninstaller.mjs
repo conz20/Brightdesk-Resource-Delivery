@@ -1,0 +1,273 @@
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { open, lstat, realpath, unlink } from 'node:fs/promises';
+import { resolveResourcePath, validateResource } from './resource-manifest.mjs';
+
+const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
+const DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024;
+const CONSUMER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function cloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function validateConsumerId(value) {
+  if (typeof value !== 'string' || !CONSUMER_ID_PATTERN.test(value)) {
+    throw new TypeError('Consumer identifier must be a simple stable Brightdesk ID');
+  }
+  return value;
+}
+
+function validateInventory(inventory, maxFileBytes) {
+  if (!inventory || typeof inventory !== 'object' || Array.isArray(inventory) ||
+      inventory.schemaVersion !== 1 || !Array.isArray(inventory.resources)) {
+    throw new TypeError('Resource inventory must use schemaVersion 1 and contain a resources array');
+  }
+
+  const ids = new Set();
+  const paths = new Set();
+  const resources = inventory.resources.map(record => {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      throw new TypeError('Each managed resource inventory entry must be an object');
+    }
+    if (typeof record.ownerApprovedRemoval !== 'boolean') {
+      throw new TypeError('Each managed resource must declare ownerApprovedRemoval');
+    }
+    if (!Array.isArray(record.consumers) ||
+        record.consumers.some(id => typeof id !== 'string' || !CONSUMER_ID_PATTERN.test(id))) {
+      throw new TypeError('Each managed resource must contain valid consumer claims');
+    }
+    if (new Set(record.consumers).size !== record.consumers.length) {
+      throw new Error(`Duplicate consumer claim for resource: ${record.id}`);
+    }
+
+    const validated = validateResource({
+      id: record.id,
+      version: record.version,
+      url: `${RESOURCE_ORIGIN}/inventory-entry`,
+      path: record.path,
+      size: record.size,
+      sha256: record.sha256,
+    }, {
+      allowedOrigins: [RESOURCE_ORIGIN],
+      maxBytes: maxFileBytes,
+    });
+
+    const id = validated.id.normalize('NFC').toLowerCase();
+    const path = validated.path.normalize('NFC').toLowerCase();
+    if (ids.has(id)) throw new Error(`Duplicate managed resource identifier: ${validated.id}`);
+    if (paths.has(path)) throw new Error(`Duplicate managed resource path: ${validated.path}`);
+    ids.add(id);
+    paths.add(path);
+
+    return {
+      ...cloneJson(record),
+      id: validated.id,
+      version: validated.version,
+      path: validated.path,
+      size: validated.size,
+      sha256: validated.sha256,
+      consumers: [...record.consumers].sort(),
+    };
+  });
+
+  return { schemaVersion: 1, resources };
+}
+
+function fingerprint(value) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function buildPlan(consumerId, validatedInventory) {
+  const delete = [];
+  const releaseOnly = [];
+  const retainByOwner = [];
+  for (const record of validatedInventory.resources) {
+    if (!record.consumers.includes(consumerId)) continue;
+    if (record.consumers.length > 1) {
+      releaseOnly.push(record);
+    } else if (record.ownerApprovedRemoval) {
+      delete.push(record);
+    } else {
+      retainByOwner.push(record);
+    }
+  }
+  const sortById = (a, b) => a.id.localeCompare(b.id);
+  delete.sort(sortById);
+  releaseOnly.sort(sortById);
+  retainByOwner.sort(sortById);
+  return deepFreeze({
+    schemaVersion: 1,
+    consumerId,
+    inventory: cloneJson(validatedInventory),
+    inventorySha256: fingerprint(validatedInventory),
+    delete,
+    releaseOnly,
+    retainByOwner,
+  });
+}
+
+/**
+ * Build a read-only uninstall preview from the trusted, app-owned inventory.
+ * Physical deletion is proposed only for the final consumer and only when the
+ * resource owner has explicitly approved removal.
+ */
+export function planResourceUninstall(consumerId, inventory, options = {}) {
+  validateConsumerId(consumerId);
+  const { maxFileBytes = DEFAULT_MAX_FILE_BYTES } = options;
+  if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1) {
+    throw new RangeError('Maximum managed file size must be a positive safe integer');
+  }
+  return buildPlan(consumerId, validateInventory(inventory, maxFileBytes));
+}
+
+async function inspectManagedFile(root, resource, maxFileBytes) {
+  const target = resolveResourcePath(root, resource.path);
+  const segments = resource.path.split('/');
+  let current = root;
+
+  try {
+    for (const segment of segments.slice(0, -1)) {
+      current = `${current}/${segment}`;
+      const info = await lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) {
+        return { status: 'conflict', reason: 'unsafe-path' };
+      }
+    }
+    const linkInfo = await lstat(target);
+    if (linkInfo.isSymbolicLink() || !linkInfo.isFile()) {
+      return { status: 'conflict', reason: 'unsafe-path' };
+    }
+    if (linkInfo.size !== resource.size || linkInfo.size > maxFileBytes) {
+      return { status: 'conflict', reason: 'content-mismatch' };
+    }
+
+    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+    const handle = await open(target, flags);
+    try {
+      const openedInfo = await handle.stat();
+      if (!openedInfo.isFile() || openedInfo.dev !== linkInfo.dev ||
+          openedInfo.ino !== linkInfo.ino || openedInfo.size !== resource.size) {
+        return { status: 'conflict', reason: 'file-changed' };
+      }
+      const bytes = await handle.readFile();
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      if (digest !== resource.sha256.toLowerCase()) {
+        return { status: 'conflict', reason: 'content-mismatch' };
+      }
+      const finalInfo = await lstat(target);
+      if (finalInfo.isSymbolicLink() || !finalInfo.isFile() ||
+          finalInfo.dev !== openedInfo.dev || finalInfo.ino !== openedInfo.ino ||
+          finalInfo.size !== openedInfo.size) {
+        return { status: 'conflict', reason: 'file-changed' };
+      }
+      return { status: 'verified', target };
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (error.code === 'ENOENT') return { status: 'absent' };
+    if (error.code === 'ELOOP') return { status: 'conflict', reason: 'unsafe-path' };
+    return { status: 'conflict', reason: 'filesystem-error' };
+  }
+}
+
+/**
+ * Execute a previously reviewed dry-run plan. Inventory persistence is supplied
+ * by the owning application and must be durable and atomic. File deletion is
+ * limited to exact digest-matching regular files inside the managed root.
+ */
+export async function uninstallResources(plan, options = {}) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan) ||
+      plan.schemaVersion !== 1 || typeof plan.consumerId !== 'string' ||
+      !plan.inventory || typeof plan.inventory !== 'object') {
+    throw new TypeError('A valid resource uninstall plan is required');
+  }
+  const consumerId = validateConsumerId(plan.consumerId);
+  const {
+    root,
+    persistInventory,
+    maxFileBytes = DEFAULT_MAX_FILE_BYTES,
+    signal,
+  } = options;
+  if (typeof root !== 'string' || root.length === 0) {
+    throw new TypeError('An application-owned managed resource root is required');
+  }
+  if (typeof persistInventory !== 'function') {
+    throw new TypeError('A durable persistInventory callback is required');
+  }
+  if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1) {
+    throw new RangeError('Maximum managed file size must be a positive safe integer');
+  }
+  if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
+
+  const inventory = validateInventory(plan.inventory, maxFileBytes);
+  if (fingerprint(inventory) !== plan.inventorySha256) {
+    throw new Error('Uninstall plan inventory changed after the dry-run review');
+  }
+  const reviewedPlan = buildPlan(consumerId, inventory);
+  const rootInfo = await lstat(root);
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+    throw new TypeError('Managed resource root must be a real directory, not a link');
+  }
+  const canonicalRoot = await realpath(root);
+
+  const removed = [];
+  const alreadyAbsent = [];
+  const preserved = [];
+  const conflicts = [];
+  const nextInventory = cloneJson(inventory);
+
+  for (const resource of reviewedPlan.releaseOnly) {
+    const stored = nextInventory.resources.find(item => item.id === resource.id);
+    stored.consumers = stored.consumers.filter(id => id !== consumerId);
+    preserved.push(resource.id);
+  }
+
+  for (const resource of reviewedPlan.retainByOwner) {
+    const stored = nextInventory.resources.find(item => item.id === resource.id);
+    stored.consumers = stored.consumers.filter(id => id !== consumerId);
+    preserved.push(resource.id);
+  }
+
+  for (const resource of reviewedPlan.delete) {
+    if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
+    const inspection = await inspectManagedFile(canonicalRoot, resource, maxFileBytes);
+    if (inspection.status === 'conflict') {
+      conflicts.push({ id: resource.id, reason: inspection.reason });
+      continue;
+    }
+    if (inspection.status === 'absent') {
+      alreadyAbsent.push(resource.id);
+      nextInventory.resources = nextInventory.resources.filter(item => item.id !== resource.id);
+      continue;
+    }
+    try {
+      await unlink(inspection.target);
+      removed.push(resource.id);
+      nextInventory.resources = nextInventory.resources.filter(item => item.id !== resource.id);
+    } catch {
+      conflicts.push({ id: resource.id, reason: 'deletion-failed' });
+    }
+  }
+
+  // Persist after file operations. If the process stops before persistence,
+  // a retry sees missing files as already absent and safely completes cleanup.
+  await persistInventory(cloneJson(nextInventory));
+  return deepFreeze({
+    removed: removed.sort(),
+    alreadyAbsent: alreadyAbsent.sort(),
+    preserved: preserved.sort(),
+    conflicts: conflicts.sort((a, b) => a.id.localeCompare(b.id)),
+    inventory: nextInventory,
+  });
+}
