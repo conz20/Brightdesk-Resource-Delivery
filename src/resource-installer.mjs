@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, lstat, mkdir, mkdtemp, realpath, rename, rm } from 'node:fs/promises';
+import { open, lstat, mkdir, mkdtemp, realpath, link, rmdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { downloadResource } from './resource-downloader.mjs';
 import { validateResource } from './resource-manifest.mjs';
@@ -278,12 +278,24 @@ async function stageAndPromote(resource, options) {
     await ensureDirectories(root, finalParentSegments);
     const stagedFile = join(stageRoot, ...resource.path.split('/'));
     const finalFile = join(root, relativeVersionDirectory, ...resource.path.split('/'));
-    await rename(stagedFile, finalFile);
+    // The staging and version directories share the managed root/filesystem.
+    // link() publishes the verified file under its immutable name without
+    // replacing a file that may have appeared there after the version check.
+    try {
+      await link(stagedFile, finalFile);
+    } catch (error) {
+      if (error.code === 'EEXIST') {
+        throw new Error('Immutable resource target already exists; refusing to replace it', { cause: error });
+      }
+      throw error;
+    }
     await rm(stageRoot, { recursive: true, force: true });
     return portablePath([...relativeVersionDirectory.split(/[\\/]/), ...resource.path.split('/')]);
   } catch (error) {
     if (reservedVersionDirectory) {
-      await rm(join(root, relativeVersionDirectory), { recursive: true, force: true }).catch(() => {});
+      // Remove the reserved version directory only when it is still empty.
+      // Never recursively delete content that could have appeared after reservation.
+      await rmdir(join(root, relativeVersionDirectory)).catch(() => {});
     }
     await rm(stageRoot, { recursive: true, force: true }).catch(() => {});
     throw error;
@@ -430,6 +442,9 @@ export async function installResource(resource, options = {}) {
     inventory: validatedInventory,
     resourceIds: [validatedResource.id],
     advanceManifestState: false,
+    // Resource ownership approval is controlled by the resource owner, not
+    // by the consuming product that requests installation.
+    ownerApprovedRemoval: false,
   });
   return result.installed.find(item => normalizeResourceId(item.id) === id) ?? {
     id: validatedResource.id,
