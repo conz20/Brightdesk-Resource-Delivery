@@ -21,6 +21,60 @@ function parseCanonicalTimestamp(value, field) {
   return parsed;
 }
 
+
+function rejectDuplicateJsonObjectKeys(text) {
+  const containers = [];
+  for (let index = 0; index < text.length;) {
+    const character = text[index];
+    if (character === '{') {
+      containers.push({ type: 'object', keys: new Set() });
+      index += 1;
+      continue;
+    }
+    if (character === '[') {
+      containers.push({ type: 'array' });
+      index += 1;
+      continue;
+    }
+    if (character === '}' || character === ']') {
+      containers.pop();
+      index += 1;
+      continue;
+    }
+    if (character !== '"') {
+      index += 1;
+      continue;
+    }
+
+    const start = index;
+    index += 1;
+    while (index < text.length) {
+      if (text[index] === '\\') {
+        index += 2;
+        continue;
+      }
+      if (text[index] === '"') {
+        index += 1;
+        break;
+      }
+      index += 1;
+    }
+
+    let next = index;
+    while (next < text.length && /\\s/.test(text[next])) next += 1;
+    const container = containers.at(-1);
+    if (text[next] === ':' && container?.type === 'object') {
+      // JSON.parse decodes escapes so "sequence" and "\\u0073equence"
+      // are compared as the same property name.
+      const key = JSON.parse(text.slice(start, index));
+      if (container.keys.has(key)) {
+        throw new TypeError(\`Signed manifest contains a duplicate JSON object key: \${key}\`);
+      }
+      container.keys.add(key);
+    }
+  }
+}
+
 function toManifestBytes(value) {
   if (typeof value === 'string') return Buffer.from(value, 'utf8');
   if (Buffer.isBuffer(value) || value instanceof Uint8Array) return Buffer.from(value);
@@ -126,6 +180,7 @@ export function verifySignedManifest(input = {}) {
   } catch {
     throw new TypeError('Signed manifest must contain valid UTF-8');
   }
+  rejectDuplicateJsonObjectKeys(manifestText);
   let manifest;
   try {
     manifest = JSON.parse(manifestText);
