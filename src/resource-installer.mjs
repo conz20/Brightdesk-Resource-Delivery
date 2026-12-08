@@ -274,12 +274,17 @@ function descriptorMatches(left, right) {
     left.url === right.url;
 }
 
+function inventoryFingerprint(inventory) {
+  return createHash('sha256').update(JSON.stringify(inventory)).digest('hex');
+}
+
 async function persistNextInventory(nextInventory, persistInventory, currentInventory) {
   // The consumer must implement this callback as one durable atomic commit.
   // The expected state is supplied so adapters can reject stale concurrent writes.
   await persistInventory(cloneJson(nextInventory), {
     expectedManifestSequence: currentInventory.manifestSequence,
     expectedManifestSha256: currentInventory.manifestSha256,
+    expectedInventorySha256: inventoryFingerprint(currentInventory),
   });
 }
 
