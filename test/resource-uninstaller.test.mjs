@@ -71,8 +71,10 @@ test('deletes only an unchanged, owned file and persists the resulting inventory
   try {
     await mkdir(join(root, record().path, '..'), { recursive: true });
     await writeFile(join(root, record().path), bytes);
-    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
-    const result = await uninstallResources(plan, { root, persistInventory: persist });
+    const starting = inventory(record());
+    const plan = planResourceUninstall('brightdesk-pages', starting);
+    const result = await runUninstall(plan, starting, { root, persistInventory: persist });
+    assert.equal(persistedExpected.expectedInventorySha256.length, 64);
     assert.deepEqual(result.removed, ['dictionary-en-AU']);
     assert.deepEqual(result.conflicts, []);
     assert.deepEqual(persisted.resources, []);
@@ -88,8 +90,9 @@ test('keeps modified files and reports an integrity conflict', async () => {
   try {
     await mkdir(join(root, record().path, '..'), { recursive: true });
     await writeFile(join(root, record().path), Buffer.from('user changed this'));
-    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
-    const result = await uninstallResources(plan, { root, persistInventory: persist });
+    const starting = inventory(record());
+    const plan = planResourceUninstall('brightdesk-pages', starting);
+    const result = await runUninstall(plan, starting, { root, persistInventory: persist });
     assert.deepEqual(result.removed, []);
     assert.equal(result.conflicts.length, 1);
     assert.equal(result.conflicts[0].reason, 'content-mismatch');
@@ -120,8 +123,9 @@ test('refuses to follow a symlinked directory during removal', async () => {
     await mkdir(join(outside, ...record().path.split('/').slice(1, -1)), { recursive: true });
     await writeFile(join(outside, ...record().path.split('/').slice(1)), bytes);
     await symlink(outside, join(root, '.brightdesk-resource-store'), 'dir');
-    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
-    const result = await uninstallResources(plan, { root, persistInventory: persist });
+    const starting = inventory(record());
+    const plan = planResourceUninstall('brightdesk-pages', starting);
+    const result = await runUninstall(plan, starting, { root, persistInventory: persist });
     assert.deepEqual(result.removed, []);
     assert.equal(result.conflicts[0].reason, 'unsafe-path');
     assert.deepEqual(await readFile(join(outside, ...record().path.split('/').slice(1))), bytes);
