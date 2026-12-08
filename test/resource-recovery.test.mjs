@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recoverResourceStore } from '../src/resource-recovery.mjs';
@@ -179,5 +179,159 @@ test('rejects an invalid store root instead of following it', async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
+  }
+});
+
+const hashSegment = value => createHash('sha256').update(value, 'utf8').digest('hex');
+const managedVersionDirectory = (root, id, version) => join(
+  root,
+  '.brightdesk-resource-store',
+  'versions',
+  hashSegment(id.normalize('NFC').toLowerCase()),
+  hashSegment(version.normalize('NFC')),
+);
+const emptyInventory = () => ({
+  schemaVersion: 1,
+  manifestSequence: 0,
+  manifestSha256: null,
+  resources: [],
+});
+
+test('removes only old empty immutable-version directories absent from the locked inventory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-orphans-'));
+  try {
+    const now = Date.now();
+    const orphan = managedVersionDirectory(root, 'orphan-font', '1.0.0');
+    const idHash = hashSegment('orphan-font');
+    const versionHash = hashSegment('1.0.0');
+    const idDirectory = join(root, '.brightdesk-resource-store', 'versions', idHash);
+    await mkdir(orphan, { recursive: true });
+    const oldTime = new Date(now - 2 * 24 * 60 * 60 * 1000);
+    await utimes(orphan, oldTime, oldTime);
+
+    const result = await recoverResourceStore({
+      root,
+      withResourceStoreLock: withLock,
+      getCurrentInventory: async () => emptyInventory(),
+      orphanVersionMaxAgeMs: 24 * 60 * 60 * 1000,
+      now,
+    });
+
+    assert.deepEqual(result.removedVersionDirectories, [
+      '.brightdesk-resource-store/versions/' + idHash + '/' + versionHash,
+    ]);
+    assert.deepEqual(result.retainedVersionDirectories, []);
+    await assert.rejects(readFile(orphan), { code: 'ENOENT' });
+    assert.deepEqual(await readdir(idDirectory), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('retains inventory-referenced and non-empty immutable-version directories', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-references-'));
+  try {
+    const now = Date.now();
+    const referenced = managedVersionDirectory(root, 'active-font', '1.0.0');
+    const orphanWithPayload = managedVersionDirectory(root, 'orphan-with-payload', '2.0.0');
+    await mkdir(referenced, { recursive: true });
+    await mkdir(orphanWithPayload, { recursive: true });
+    await writeFile(join(orphanWithPayload, 'font.bin'), 'do not delete');
+    const oldTime = new Date(now - 2 * 24 * 60 * 60 * 1000);
+    await Promise.all([
+      utimes(referenced, oldTime, oldTime),
+      utimes(orphanWithPayload, oldTime, oldTime),
+    ]);
+    const logicalPath = 'fonts/ui.bin';
+    const idHash = hashSegment('active-font');
+    const versionHash = hashSegment('1.0.0');
+    const orphanIdHash = hashSegment('orphan-with-payload');
+    const orphanVersionHash = hashSegment('2.0.0');
+    const inventory = {
+      schemaVersion: 1,
+      manifestSequence: 0,
+      manifestSha256: null,
+      resources: [{
+        id: 'active-font',
+        version: '1.0.0',
+        path: '.brightdesk-resource-store/versions/' + idHash + '/' + versionHash + '/' + logicalPath,
+        logicalPath,
+        size: 10,
+        sha256: 'a'.repeat(64),
+        consumers: ['brightdesk-pages'],
+        ownerApprovedRemoval: false,
+      }],
+    };
+
+    const result = await recoverResourceStore({
+      root,
+      withResourceStoreLock: withLock,
+      getCurrentInventory: async () => inventory,
+      orphanVersionMaxAgeMs: 24 * 60 * 60 * 1000,
+      now,
+    });
+
+    assert.deepEqual(result.removedVersionDirectories, []);
+    assert.deepEqual(result.retainedVersionDirectories, [
+      {
+        path: '.brightdesk-resource-store/versions/' + idHash + '/' + versionHash,
+        reason: 'referenced-by-inventory',
+      },
+      {
+        path: '.brightdesk-resource-store/versions/' + orphanIdHash + '/' + orphanVersionHash,
+        reason: 'not-empty',
+      },
+    ]);
+    assert.equal(await readFile(join(orphanWithPayload, 'font.bin'), 'utf8'), 'do not delete');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('rejects an invalid inventory before deleting any staging or version data', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-invalid-inventory-'));
+  try {
+    const now = Date.now();
+    const staging = await makeStage(root, 'resource-old', new Date(now - 60_000).toISOString());
+    const orphan = managedVersionDirectory(root, 'orphan-font', '1.0.0');
+    await mkdir(orphan, { recursive: true });
+    await assert.rejects(recoverResourceStore({
+      root,
+      withResourceStoreLock: withLock,
+      getCurrentInventory: async () => ({ schemaVersion: 1, resources: 'not-an-array' }),
+      maxAgeMs: 0,
+      orphanVersionMaxAgeMs: 0,
+      now,
+    }), /inventory/i);
+    await readFile(join(staging, 'payload.download'));
+    assert.deepEqual(await readdir(orphan), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('does not remove a recently created empty immutable-version directory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-recent-version-'));
+  try {
+    const now = Date.now();
+    const recent = managedVersionDirectory(root, 'recent-orphan', '1.0.0');
+    const idHash = hashSegment('recent-orphan');
+    const versionHash = hashSegment('1.0.0');
+    await mkdir(recent, { recursive: true });
+    const result = await recoverResourceStore({
+      root,
+      withResourceStoreLock: withLock,
+      getCurrentInventory: async () => emptyInventory(),
+      orphanVersionMaxAgeMs: 60_000,
+      now,
+    });
+    assert.deepEqual(result.removedVersionDirectories, []);
+    assert.deepEqual(result.retainedVersionDirectories, [{
+      path: '.brightdesk-resource-store/versions/' + idHash + '/' + versionHash,
+      reason: 'not-old-enough',
+    }]);
+    assert.deepEqual(await readdir(recent), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
