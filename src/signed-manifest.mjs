@@ -170,7 +170,7 @@ export function verifySignedManifest(input = {}) {
   const paths = new Set();
   manifest.resources = manifest.resources.map(resource => {
     const validated = validateResource(resource, { allowedOrigins, maxBytes: maxResourceBytes });
-    const identifier = validated.id.toLowerCase();
+    const identifier = validated.id.normalize('NFC').toLowerCase();
     const installPath = validated.path.normalize('NFC').toLowerCase();
     if (identifiers.has(identifier)) throw new Error(`Duplicate resource identifier: ${validated.id}`);
     if (paths.has(installPath)) throw new Error(`Duplicate resource install path: ${validated.path}`);
