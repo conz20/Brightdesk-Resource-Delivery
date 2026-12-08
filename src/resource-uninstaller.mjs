@@ -255,6 +255,7 @@ export async function uninstallResources(plan, options = {}) {
     root,
     getCurrentInventory,
     withInventoryLock,
+    authorizeResourceRemoval,
     persistInventory,
     maxFileBytes = DEFAULT_MAX_FILE_BYTES,
     signal,
@@ -281,6 +282,9 @@ export async function uninstallResources(plan, options = {}) {
     throw new Error('Uninstall plan inventory changed after the dry-run review');
   }
   const reviewedPlan = buildPlan(consumerId, plannedInventory);
+  if (reviewedPlan.delete.length > 0 && typeof authorizeResourceRemoval !== 'function') {
+    throw new TypeError('An owner-provided authorizeResourceRemoval callback is required before deleting managed resources');
+  }
 
   // A product-wide, cross-process lock must cover the inventory read, physical
   // removal and inventory commit. This prevents another consumer claiming a
@@ -319,6 +323,11 @@ export async function uninstallResources(plan, options = {}) {
 
     for (const resource of reviewedPlan.delete) {
       if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
+      const ownerApproved = await authorizeResourceRemoval(resource);
+      if (ownerApproved !== true) {
+        conflicts.push({ id: resource.id, reason: 'owner-approval-not-confirmed' });
+        continue;
+      }
       const inspection = await inspectManagedFile(canonicalRoot, resource, maxFileBytes);
       if (inspection.status === 'conflict') {
         conflicts.push({ id: resource.id, reason: inspection.reason });
