@@ -61,7 +61,7 @@ function rejectDuplicateJsonObjectKeys(text) {
     }
 
     let next = index;
-    while (next < text.length && /\\s/.test(text[next])) next += 1;
+    while (next < text.length && /\s/.test(text[next])) next += 1;
     const container = containers.at(-1);
     if (text[next] === ':' && container?.type === 'object') {
       // JSON.parse decodes escapes so "sequence" and "\\u0073equence"
