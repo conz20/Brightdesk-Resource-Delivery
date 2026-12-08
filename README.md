@@ -6,19 +6,23 @@ Shared, secure resource downloading and installation infrastructure for Brightde
 
 ## Purpose
 
-Provide one reviewed implementation for retrieving Brightdesk-approved, non-customer-content resources. Intended resource classes include official language packs, approved fonts and Brightdesk application updates. Each consumer remains responsible for its product UI and resource-specific policy.
+Provide one reviewed implementation for retrieving Brightdesk-approved, non-customer-content resources. Intended resource classes include official language packs, approved fonts and approved Brightdesk resource payloads. Each consumer remains responsible for its product UI and resource-specific policy.
 
 This is private engineering infrastructure, not an eleventh Brightdesk product.
 
 ## Ownership boundaries
 
-- **Resource Delivery:** approved-resource transport, origin allowlisting, descriptor and signature verification, bounded downloads, safe staging, resource installation, resource update planning, activation and recovery. It does not install or update the Brightdesk desktop applications.
+- **Resource Delivery:** approved-resource transport, origin allowlisting, descriptor and signature verification, bounded downloads, safe staging, resource installation, resource update planning, activation, recovery and ownership-checked resource cleanup. It does not install, update or uninstall the Brightdesk desktop applications.
 - **Brightdesk Fonts:** font catalogue, font binaries, source provenance and licence/redistribution decisions.
 - **Brightdesk Engine:** local language-processing engine and runtime APIs; it must not become a network client.
-- **Brightdesk Suite and products:** user settings, product-specific resource selection, status messages and integration.
+- **Brightdesk Suite and products:** application installation/update/uninstall UX, application binaries, user settings, product-specific resource selection, status messages and integration.
 - **Brightdesk-Services:** optional experimental owner-operated infrastructure; never a required customer runtime dependency.
 
-The downloader does not approve a resource merely because its metadata is valid. The owning repository must supply a reviewed descriptor and an exact list of approved origins. The planned installer and updater responsibilities, safety rules, API direction and acceptance tests are defined in [Resource installer and updater contract](docs/RESOURCE_INSTALLER_UPDATER.md). These installer/updater APIs are a design target and are not yet implemented.
+The downloader does not approve a resource merely because its metadata is valid. The owning repository must supply a reviewed descriptor and an exact list of approved origins. The planned installer, updater and uninstaller responsibilities, safety rules, API direction and acceptance tests are defined in [Resource installer, updater and uninstaller contract](docs/RESOURCE_INSTALLER_UPDATER.md). These installer/updater/uninstaller APIs are design targets and are not yet implemented.
+
+## Uninstall safety
+
+Resource cleanup must use an explicit ownership inventory, not broad folder deletion. A product may release only its own claim on a shared resource; the shared payload remains while another product still uses it. Modified files, unknown files, user documents, paths outside the managed root, symlinks and Windows reparse points must be left untouched. A dry-run removal plan is required before cleanup. Product application uninstallers remain in the individual product repositories.
 
 ## Security model
 
@@ -37,7 +41,7 @@ The downloader does not approve a resource merely because its metadata is valid.
 - No arbitrary third-party URL input, telemetry, advertising, accounts, cloud storage, customer document upload or remote AI.
 - Installed resources must remain usable offline.
 
-The verifier does not distribute or rotate trusted public keys. Consumers must persist the latest accepted sequence and the SHA-256 digest returned as `manifestSha256`, then provide both as `minimumSequence` and `minimumManifestSha256` on each verification. Passing `minimumSequence: 0` on every call disables effective rollback protection. The current implementation is an initial security foundation, not a complete production installer or resource updater. See the [Node.js runtime pin](docs/RUNTIME_PIN.md), [security policy](SECURITY.md), [signed manifest format](docs/SIGNED_MANIFESTS.md), [resource descriptor contract](docs/RESOURCE_DESCRIPTOR.md), [security and threat model](docs/SECURITY.md), [architecture](docs/ARCHITECTURE.md), [consumer integration contract](docs/INTEGRATION.md), the [CI runner blocker and zero-paid fallback](docs/CI_RUNNER_BLOCKER.md), and the [RuntimeFilesDownloader reference review](docs/REFERENCE_REVIEW.md).
+The verifier does not distribute or rotate trusted public keys. Consumers must persist the latest accepted sequence and the SHA-256 digest returned as `manifestSha256`, then provide both as `minimumSequence` and `minimumManifestSha256` on each verification. Passing `minimumSequence: 0` on every call disables effective rollback protection. The current implementation is an initial security foundation, not a complete production installer, resource updater or uninstaller. See the [Node.js runtime pin](docs/RUNTIME_PIN.md), [security policy](SECURITY.md), [signed manifest format](docs/SIGNED_MANIFESTS.md), [resource descriptor contract](docs/RESOURCE_DESCRIPTOR.md), [security and threat model](docs/SECURITY.md), [architecture](docs/ARCHITECTURE.md), [consumer integration contract](docs/INTEGRATION.md), the [CI runner blocker and zero-paid fallback](docs/CI_RUNNER_BLOCKER.md), and the [RuntimeFilesDownloader reference review](docs/REFERENCE_REVIEW.md).
 
 ## Development
 
@@ -96,7 +100,8 @@ Do not integrate this package into customer applications or describe resource de
 2. Platform-specific filesystem behavior, symlink/reparse-point handling, replacement semantics and crash recovery are tested on Windows, macOS and Linux.
 3. Redirect, origin, malformed response, truncation, oversized body, cancellation and disk-failure cases are covered.
 4. Resource owners approve each payload's provenance, licence and redistribution terms.
-5. Consumers integrate one at a time with offline-use and rollback tests.
-6. Exact-head CI passes on supported platforms and a human approves the release.
+5. Resource uninstall ownership, shared-consumer protection, dry-run review and interrupted-cleanup recovery pass on all supported platforms.
+6. Consumers integrate one at a time with offline-use and rollback tests.
+7. Exact-head CI passes on supported platforms and a human approves the release.
 
 No product repository is changed by this foundation PR.
