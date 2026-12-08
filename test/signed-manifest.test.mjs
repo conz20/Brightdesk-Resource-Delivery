@@ -198,3 +198,18 @@ test('rejects duplicate JSON object keys inside nested resource metadata', () =>
     signature,
   }), /duplicate.*key/i);
 });
+
+
+test('allows the same property names in separate resource objects', () => {
+  const second = resource({
+    id: 'fr-FR-dictionary',
+    url: 'https://resources.brightdesk.example/language/fr-FR.bin',
+    path: 'language/fr-FR.bin',
+    metadata: { language: { locale: 'fr-FR' } },
+  });
+  const verified = verifySignedManifest(signed(document({
+    resources: [resource(), second],
+  })));
+
+  assert.equal(verified.manifest.resources.length, 2);
+});
