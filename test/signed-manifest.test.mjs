@@ -181,3 +181,20 @@ test('rejects duplicate JSON object keys, including escaped spellings of the sam
     signature,
   }), /duplicate.*key/i);
 });
+
+
+test('rejects duplicate JSON object keys inside nested resource metadata', () => {
+  const original = signed();
+  const duplicateJson = original.manifestBytes.toString('utf8').replace(
+    '"locale":"en-AU"',
+    '"locale":"en-AU","\\u006cocale":"en-US"',
+  );
+  const manifestBytes = Buffer.from(duplicateJson, 'utf8');
+  const signature = sign(null, manifestBytes, privateKey).toString('base64');
+
+  assert.throws(() => verifySignedManifest({
+    ...original,
+    manifestBytes,
+    signature,
+  }), /duplicate.*key/i);
+});
