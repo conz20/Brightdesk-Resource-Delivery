@@ -2,7 +2,7 @@
 
 Shared, secure resource downloading, installation, updating and ownership-checked cleanup infrastructure for Brightdesk.
 
-> **Status: implementation foundation on a draft pull request — not production-approved.** This repository now contains the signed-manifest verifier and downloader, deterministic update planner, immutable versioned resource installer, batch resource updater and ownership-aware resource uninstaller. Exact pinned-runtime verification, a connected atomic inventory adapter, recovery of unreferenced immutable version directories, Windows/macOS/Linux qualification, signing-key operations and product integration remain outstanding.
+> **Status: implementation foundation on a draft pull request — not production-approved.** The current PR head `d7be68d4d7740a8039073e3327dd08789ea2e80a` passed exact-head Node.js 26.14.0 runtime, syntax and automated-test verification on Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon) through Brightdesk-Assets run [48051157295](https://github.com/conz20/Brightdesk-Assets/actions/runs/48051157295). This does not qualify native filesystem behaviour or recovery, nor approve production signing keys, resource publication, a connected atomic inventory adapter or product integration.
 
 ## Purpose and ownership
 
@@ -51,7 +51,7 @@ This repository does not install, update or uninstall Pages, Sheets, Decks, Note
 
 Requirements: Node.js 26.14.0.
 
-Run node --version and npm run verify from a checkout. There are no runtime or development package dependencies. The verify script enforces the exact runtime, checks syntax for all modules and runs the Node built-in test suite. The GitHub Actions Quality workflow uses the same verification command on sequential Ubuntu 24.04, Windows Server 2025 and macOS 26 Apple Silicon runners with exact Node.js 26.14.0. Draft pull requests skip all runner jobs. The three-platform checks remain unverified until every exact-head matrix job completes successfully; do not treat a workflow skip or a test declaration as a passing test.
+Run node --version and npm run verify from a checkout. There are no runtime or development package dependencies. The verify script enforces the exact runtime, checks syntax for all modules and runs the Node built-in test suite. The GitHub Actions Quality workflow defines the same verification command on sequential Ubuntu 24.04, Windows Server 2025 and macOS 26 Apple Silicon runners with exact Node.js 26.14.0. Draft pull requests skip that private workflow. For the current PR head listed above, the isolated Brightdesk-Assets validation run completed successfully on all three GitHub-hosted platforms; the private Quality workflow skip is not counted as a pass. This automated result does not replace native filesystem/recovery qualification, security review or product integration.
 
 ## Production release gates
 
