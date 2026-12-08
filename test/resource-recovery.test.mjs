@@ -275,12 +275,12 @@ test('retains inventory-referenced and non-empty immutable-version directories',
     assert.deepEqual(result.removedVersionDirectories, []);
     assert.deepEqual(result.retainedVersionDirectories, [
       {
-        path: '.brightdesk-resource-store/versions/' + idHash + '/' + versionHash,
-        reason: 'referenced-by-inventory',
-      },
-      {
         path: '.brightdesk-resource-store/versions/' + orphanIdHash + '/' + orphanVersionHash,
         reason: 'not-empty',
+      },
+      {
+        path: '.brightdesk-resource-store/versions/' + idHash + '/' + versionHash,
+        reason: 'referenced-by-inventory',
       },
     ]);
     assert.equal(await readFile(join(orphanWithPayload, 'font.bin'), 'utf8'), 'do not delete');
