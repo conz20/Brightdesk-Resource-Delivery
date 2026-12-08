@@ -492,7 +492,7 @@ export async function updateResources(plan, options = {}) {
     }
   }
 
-  const { nextInventory, stagedResults } = await applyResourceBatch(changed, currentInventory, {
+  const { canonicalRoot, nextInventory, stagedResults } = await applyResourceBatch(changed, currentInventory, {
     ...options,
     root,
     consumerId,
@@ -503,6 +503,15 @@ export async function updateResources(plan, options = {}) {
     const stored = nextInventory.resources.find(item => item.id.toLowerCase() === descriptor.id.toLowerCase());
     if (!stored.consumers.includes(consumerId)) stored.consumers.push(consumerId);
     stored.consumers.sort();
+    const verifiedPath = await inspectVersion(
+      canonicalRoot,
+      descriptor,
+      versionDirectory(descriptor),
+      maxResourceBytes,
+    );
+    if (!verifiedPath) {
+      throw new Error(`Unchanged managed resource file does not exist: ${descriptor.id}`);
+    }
   }
   if (advanceManifestState) {
     nextInventory.manifestSequence = plan.sequence;
