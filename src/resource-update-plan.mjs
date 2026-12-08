@@ -6,6 +6,10 @@ const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
 const DEFAULT_MAX_RESOURCE_BYTES = 50 * 1024 * 1024;
 const RESOURCE_UPDATE_PLANS = new WeakSet();
 
+function compareStableText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     for (const child of Object.values(value)) deepFreeze(child);
@@ -160,7 +164,7 @@ export function planResourceUpdate(currentState, verifiedManifest, options = {})
     !desiredIds.has(item.id.normalize('NFC').toLowerCase()),
   );
 
-  const sortById = (a, b) => a.id.localeCompare(b.id);
+  const sortById = (a, b) => compareStableText(a.id, b.id);
   install.sort(sortById);
   update.sort(sortById);
   unchanged.sort(sortById);
