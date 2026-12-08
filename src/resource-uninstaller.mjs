@@ -303,6 +303,17 @@ export async function uninstallResources(plan, options = {}) {
     }
     const canonicalRoot = await realpath(root);
 
+    // Obtain every resource-owner decision before the first filesystem
+    // mutation. A callback failure or cancellation must not leave earlier
+    // resources deleted without a corresponding inventory commit.
+    const ownerApprovals = new Map();
+    for (const resource of reviewedPlan.delete) {
+      if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
+      const approved = await authorizeResourceRemoval(resource);
+      if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
+      ownerApprovals.set(resource.id, approved === true);
+    }
+
     const removed = [];
     const alreadyAbsent = [];
     const preserved = [];
@@ -323,12 +334,12 @@ export async function uninstallResources(plan, options = {}) {
 
     for (const resource of reviewedPlan.delete) {
       if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
-      const ownerApproved = await authorizeResourceRemoval(resource);
-      if (ownerApproved !== true) {
+      if (ownerApprovals.get(resource.id) !== true) {
         conflicts.push({ id: resource.id, reason: 'owner-approval-not-confirmed' });
         continue;
       }
       const inspection = await inspectManagedFile(canonicalRoot, resource, maxFileBytes);
+      if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
       if (inspection.status === 'conflict') {
         conflicts.push({ id: resource.id, reason: inspection.reason });
         continue;
@@ -339,6 +350,7 @@ export async function uninstallResources(plan, options = {}) {
         continue;
       }
       try {
+        if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
         await unlink(inspection.target);
         removed.push(resource.id);
         nextInventory.resources = nextInventory.resources.filter(item => item.id !== resource.id);
