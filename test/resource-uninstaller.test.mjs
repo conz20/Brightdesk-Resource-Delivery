@@ -192,3 +192,15 @@ test('rejects a copied or reconstructed uninstall plan', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('rejects managed paths whose hashed identity does not match the resource ID and version', () => {
+  assert.throws(() => planResourceUninstall('brightdesk-pages', inventory(
+    record({ path: `.brightdesk-resource-store/versions/${'a'.repeat(64)}/${'b'.repeat(64)}/resources/dictionary.bin` }),
+  )), /hash|identity/i);
+});
+
+test('rejects a physical managed path whose suffix differs from its recorded logical path', () => {
+  assert.throws(() => planResourceUninstall('brightdesk-pages', inventory(
+    record({ path: managedPath.replace('dictionary.bin', 'different.bin') }),
+  )), /logicalPath|match/i);
+});
