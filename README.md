@@ -23,7 +23,7 @@ No customer documents, telemetry, advertisements, analytics, accounts, cloud sto
 
 - **resource-manifest.mjs:** descriptor validation and safe portable relative paths.
 - **signed-manifest.mjs:** Ed25519 verification, expiry, key identity and sequence/digest rollback checks.
-- **resource-downloader.mjs:** bounded HTTPS download, no redirects, streaming, progress, cancellation, exact size and SHA-256.
+- **resource-downloader.mjs:** bounded HTTPS download requiring HTTP 200, identity content encoding, streaming, progress, cancellation, exact size and SHA-256. It refuses to replace an existing destination and atomically creates the final file name without clobbering a file created concurrently.
 - **resource-update-plan.mjs:** deterministic install/update/unchanged/removal-candidate planning. Missing manifest entries are not automatically deleted.
 - **resource-installer.mjs:** immutable versioned storage, single-resource installation and batch updates. Changed files are staged before the active inventory is persisted.
 - **resource-uninstaller.mjs:** read-only dry-run, consumer-claim release and deletion of exact unchanged files only inside Resource Delivery's managed version store.
