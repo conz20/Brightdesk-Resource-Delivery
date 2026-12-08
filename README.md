@@ -2,7 +2,7 @@
 
 Shared, secure resource downloading, installation, updating and ownership-checked cleanup infrastructure for Brightdesk.
 
-> **Status: implementation foundation on a draft pull request — not production-approved.** The previous verified PR head `d7be68d4d7740a8039073e3327dd08789ea2e80a` passed exact-head Node.js 26.14.0 runtime, syntax and automated-test verification on Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon) through Brightdesk-Assets run [48051157295](https://github.com/conz20/Brightdesk-Assets/actions/runs/48051157295). The current head adds signed-manifest duplicate-key rejection and recovery hardening; those newer commits still require exact-head verification. This does not qualify native filesystem behaviour or recovery, nor approve production signing keys, resource publication, a connected atomic inventory adapter or product integration.
+> **Status: implementation foundation on a draft pull request — not production-approved.** The previous verified PR head `d7be68d4d7740a8039073e3327dd08789ea2e80a` passed exact-head Node.js 26.14.0 runtime, syntax and automated-test verification on Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon) through Brightdesk-Assets run [48051157295](https://github.com/conz20/Brightdesk-Assets/actions/runs/48051157295). The current head adds signed-manifest duplicate-key rejection, safer staging recovery and inventory commit read-back checks; these newer commits still require exact-head verification. This does not qualify native filesystem behaviour or recovery, nor approve production signing keys, resource publication, a connected atomic inventory adapter or product integration.
 
 ## Purpose and ownership
 
