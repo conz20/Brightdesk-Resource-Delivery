@@ -8,7 +8,9 @@ const { publicKey: rsaPublicKey } = generateKeyPairSync('rsa', { modulusLength: 
 const keyId = 'brightdesk-resource-key-2026';
 const trustedKeys = new Map([[keyId, publicKey]]);
 const allowedOrigins = ['https://resources.brightdesk.example'];
-const now = Date.parse('2026-11-29T12:00:00.000Z');
+const now = Date.now();
+const issuedAt = new Date(now - 60 * 60 * 1000).toISOString();
+const expiresAt = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
 const resource = (overrides = {}) => ({
   id: 'en-AU-dictionary',
   version: '1.0.0',
@@ -23,8 +25,8 @@ const document = (overrides = {}) => ({
   schemaVersion: 1,
   keyId,
   sequence: 5,
-  issuedAt: '2026-11-29T11:00:00.000Z',
-  expiresAt: '2026-12-29T11:00:00.000Z',
+  issuedAt,
+  expiresAt,
   resources: [resource()],
   ...overrides,
 });
@@ -99,6 +101,15 @@ test('rejects duplicate resource identifiers and case-insensitive install paths'
   assert.throws(() => verifySignedManifest(signed(document({
     resources: [resource(), resource({ id: 'another-id', path: 'LANGUAGE/EN-au.BIN' })],
   }))), /duplicate/i);
+});
+
+test('rejects resource IDs that differ only by Unicode normalization', () => {
+  assert.throws(() => verifySignedManifest(signed(document({
+    resources: [
+      resource({ id: 'caf\\u00e9-pack', path: 'one.bin' }),
+      resource({ id: 'cafe\\u0301-pack', path: 'two.bin' }),
+    ],
+  }))), /duplicate resource identifier/i);
 });
 
 test('rejects resources outside approved origins and above caller size limits', () => {
