@@ -54,7 +54,8 @@ function validateInventory(inventory, maxBytes) {
     assertObject(record, 'Inventory resource');
     if (typeof record.ownerApprovedRemoval !== 'boolean' ||
         !Array.isArray(record.consumers) ||
-        record.consumers.some(id => typeof id !== 'string' || !CONSUMER_ID_PATTERN.test(id))) {
+        record.consumers.some(id => typeof id !== 'string' || !CONSUMER_ID_PATTERN.test(id)) ||
+        new Set(record.consumers).size !== record.consumers.length) {
       throw new TypeError('Inventory resource ownership metadata is invalid');
     }
     const validated = validateResource({
@@ -193,6 +194,7 @@ async function stageAndPromote(resource, options) {
     onProgress,
   } = options;
   const relativeVersionDirectory = versionDirectory(resource);
+  await ensureDirectories(root, relativeVersionDirectory.split(/[\\\\/]/).slice(0, -1));
   const existing = await inspectVersion(root, resource, relativeVersionDirectory, maxBytes);
   if (existing) return portablePath([...relativeVersionDirectory.split(/[\\/]/), ...resource.path.split('/')]);
 
