@@ -106,8 +106,8 @@ test('rejects duplicate resource identifiers and case-insensitive install paths'
 test('rejects resource IDs that differ only by Unicode normalization', () => {
   assert.throws(() => verifySignedManifest(signed(document({
     resources: [
-      resource({ id: 'caf\\u00e9-pack', path: 'one.bin' }),
-      resource({ id: 'cafe\\u0301-pack', path: 'two.bin' }),
+      resource({ id: 'caf\u00e9-pack', path: 'one.bin' }),
+      resource({ id: 'cafe\u0301-pack', path: 'two.bin' }),
     ],
   }))), /duplicate resource identifier/i);
 });
