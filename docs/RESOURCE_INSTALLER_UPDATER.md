@@ -69,9 +69,9 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 - `releaseOnly`: another consumer still claims the resource.
 - `retainByOwner`: last consumer is released, but the owner has not approved physical removal.
 
-`uninstallResources(plan, options)` revalidates the inventory snapshot before executing. It only considers paths under `.brightdesk-resource-store/versions/<64-character-id-hash>/<64-character-version-hash>/...`. Before unlinking, it checks every directory component, rejects links and non-regular files, and verifies the exact file size and SHA-256. It deletes individual files only; it does not recursively delete directories.
+`uninstallResources(plan, options)` requires `getCurrentInventory`, `withInventoryLock` and `persistInventory` callbacks, and revalidates the inventory snapshot while the shared cross-process lock is held. It only considers paths under `.brightdesk-resource-store/versions/<64-character-id-hash>/<64-character-version-hash>/...`. Before unlinking, it checks every directory component, rejects links and non-regular files, and verifies the exact file size and SHA-256. It deletes individual files only; it does not recursively delete directories.
 
-The persistence adapter receives the expected manifest sequence and digest. If deletion succeeds but inventory persistence fails, the next run treats the missing file as already removed and can safely finish the inventory update.
+The persistence adapter receives the expected manifest sequence, manifest digest and canonical full-inventory fingerprint. If deletion succeeds but inventory persistence fails, the next run treats the missing file as already removed and can safely finish the inventory update.
 
 ## Inventory format
 
