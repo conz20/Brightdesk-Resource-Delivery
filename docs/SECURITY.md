@@ -2,50 +2,70 @@
 
 ## Protected assets
 
-- Integrity of installed language packs, fonts and update payloads.
-- Files outside the caller-designated resource directory.
-- Customer documents and local product data, which must never enter this service.
+- Integrity of approved language packs, fonts and other signed Brightdesk resource payloads.
+- Files outside the application-owned Resource Delivery root.
+- Customer documents, preferences and local product data.
+- The resource ownership inventory and shared consumer claims.
 - Availability and disk space on customer devices.
 
 ## Trust boundaries
 
-The caller is responsible for selecting a reviewed resource descriptor and passing an explicit allowlist of exact HTTPS origins. Resource metadata is untrusted until validated. Network responses are untrusted until their exact byte count and SHA-256 match the descriptor.
+The caller supplies a verified manifest, an explicit allowlist of exact HTTPS origins, an application-owned filesystem root and a trusted inventory adapter. Network data remains untrusted until its byte count and SHA-256 match the descriptor.
 
-A valid checksum proves that bytes match the supplied descriptor; it does not prove that the descriptor itself is authentic. A signed manifest, trusted key distribution, rotation and revocation design are required before production use.
+A checksum proves only that bytes match a descriptor. It does not prove the descriptor is authentic. The production signing-key process, trusted-key distribution, rotation, revocation and emergency recovery are separate mandatory release gates.
+
+The filesystem code assumes the designated resource root and inventory are not writable by untrusted local processes. Node path checks cannot eliminate every race against a hostile process that can replace directory entries. Products must enforce operating-system permissions and use a process-safe shared inventory lock for uninstall.
 
 ## Implemented controls
 
-- Exact manifest bytes are verified with Ed25519 against a public key supplied by the caller's trusted key map, before JSON parsing.
-- Key identifier matching, manifest schema version, canonical UTC issue/expiry timestamps and maximum validity period are checked.
-- Rollback state is a pair: the accepted sequence and SHA-256 digest of the exact accepted manifest bytes. Lower sequences are rejected; equal sequences are allowed only for an exact digest match; different bytes reusing a sequence are rejected.
-- The verifier returns the exact-byte manifest digest so consumers can persist it with the accepted sequence.
-- Duplicate resource identifiers and case/Unicode-normalised install paths are rejected.
-- Exact HTTPS origin allowlist; credentials, query strings and URL fragments are rejected.
-- Redirects rejected.
-- A supplied HTTP Content-Length must contain decimal digits only and exactly match the signed descriptor size.
-- Required descriptor fields and SHA-256 syntax validated.
-- Positive, bounded resource size, checked against both the descriptor and actual bytes received.
+### Manifest and plan trust
+
+- Exact manifest bytes are verified with Ed25519 against a caller-supplied trusted public-key map before JSON parsing.
+- Key ID, schema version, canonical UTC issue/expiry timestamps and maximum validity period are checked.
+- Rollback state is the accepted sequence plus SHA-256 digest of the exact accepted manifest bytes. Lower sequences are rejected; equal sequences require an identical digest.
+- Verified result objects are tracked privately by the verifier. A plain caller-created object cannot be passed to the update planner as a verified manifest.
+- Update plans are tracked privately by the planner, tied to the signed manifest expiry and rejected if copied/reconstructed or expired.
+- Duplicate IDs and case/Unicode-normalised install paths are rejected.
+
+### Download and install
+
+- Exact HTTPS origin allowlist; credentials, query strings, fragments and redirects are rejected.
+- A supplied HTTP Content-Length must contain decimal digits only and exactly match the descriptor size.
+- Resource size is positive and bounded by both the descriptor and the caller's configured maximum.
 - Portable relative paths reject traversal, absolute paths, Windows drive paths, reserved device names and invalid filename characters.
-- Existing symlinked path components and symlink targets are rejected.
-- Response data is written incrementally to a same-directory temporary file; it is not accumulated as a complete in-memory buffer.
-- The temporary file is created exclusively with restrictive permissions.
-- The file is synced and closed before rename into the destination.
-- Abort signal and progress callback are supported.
-- Failed downloads and failed verification remove the temporary file.
+- Downloads stream to an exclusive temporary file with restrictive permissions. Exact byte count and SHA-256 are checked before the file is synced and closed.
+- Abort signal and progress callback are supported; failed downloads remove their temporary file.
+- Installed payloads are written to immutable version directories under `.brightdesk-resource-store/versions/<id-hash>/<version-hash>/...`; active versions are not overwritten in place.
+- Existing version files are rechecked for regular-file type, exact size and SHA-256 before reuse.
+- A batch update stages all changed resources before calling the inventory adapter once to activate the new resource set.
+- The inventory adapter receives expected prior manifest sequence, manifest digest and full inventory digest for atomic compare-and-swap.
 
-## Known limitations — do not treat as production-ready
+### Uninstall and ownership
 
-- The verifier is implemented, but there is no production key ceremony, trusted-key distribution, key rotation, revocation or emergency recovery process. No production public key is bundled.
-- The caller must persist both the highest accepted sequence and exact-manifest SHA-256 digest, and pass both on later verification; the library has no persistent rollback state of its own.
-- Signature verification authenticates the exact bytes under a caller-trusted key; it does not prove that the key was securely issued or has not been compromised.
-- DNS compromise or a compromised approved origin is not solved by URL-origin checks alone.
-- Filesystem path checks cannot eliminate a race with a hostile local process that can modify the application-owned destination directory. Consumers must use a directory not writable by untrusted processes.
-- Existing-file replacement and rename semantics need explicit Windows, macOS and Linux qualification.
-- Disk-full, permission failure, process termination and power-loss recovery need integration tests.
-- A checksum mismatch or failed download must never be bypassed by a caller.
-- A caller-provided `fetchImpl` is a testing seam; production callers must use the standard fetch implementation and must not replace its transport policy.
-- No retry policy or background scheduling is implemented.
+- Resource uninstall operates only from an explicit inventory; it does not scan folders to guess ownership.
+- Inventory paths are restricted to the hashed Resource Delivery version-store prefix and include a separate validated logical path.
+- A product releases only its own consumer claim. Shared resources are not physically deleted while another consumer remains.
+- Physical removal requires the final consumer claim and explicit `ownerApprovedRemoval: true`.
+- A dry-run plan is generated before removal.
+- Before unlinking, every path component is checked with filesystem metadata; links and non-directory components are rejected.
+- The target must be a regular file with the exact inventory size and SHA-256. The opened file's device/inode is compared with the path metadata, and the path is checked again before unlink.
+- Only individually verified files are unlinked. The uninstaller never recursively deletes a directory.
+- The uninstaller re-reads the complete inventory under a required cross-process lock and rejects a stale plan if ownership claims have changed since dry-run.
+- Inventory persistence receives the expected complete inventory fingerprint and prior manifest sequence/digest.
+- A missing file is treated idempotently. Modified files and filesystem conflicts remain in the inventory and are reported.
+
+## Known limitations — not production-ready
+
+- Production signing-key generation, public-key distribution, rotation, revocation and emergency recovery are not implemented.
+- The product-provided inventory persistence adapter and shared cross-process lock are contracts only; no product repository has implemented or qualified them yet.
+- The code cannot make an arbitrary caller adapter durable or atomic. The adapter must implement compare-and-swap of the full inventory digest.
+- Batch staging can leave an unreferenced version directory or staging directory after interruption. Active inventory remains unchanged unless the commit callback succeeds, but automated orphan/staging recovery is outstanding.
+- The uninstaller removes individual files only and intentionally leaves empty directories. Owner-retained cache cleanup and directory pruning are separate work.
+- POSIX symlink and Windows reparse-point behavior, file replacement races, open-file semantics, permissions, disk-full handling, process termination and power-loss recovery need Windows/macOS/Linux qualification.
+- A hostile local process that can modify the application-owned resource root can race path checks. Products must restrict write access; code checks alone are not a substitute for OS ownership/permissions.
+- The installer and uninstaller do not implement platform-native application installation or application removal.
+- No official resource publication or product consumer integration exists in this foundation.
 
 ## Security rules
 
-Never accept arbitrary URLs from customer content. Never download user documents. Never follow redirects. Never weaken hash or size verification to make a resource install. Never add telemetry, ads, analytics, accounts, cloud storage or remote AI. Never use a third-party resource host unless Brightdesk explicitly approves and records it.
+Never accept arbitrary URLs from customer content. Never download customer documents. Never follow redirects. Never execute downloaded data as code. Never weaken signature, hash, size, ownership or rollback checks to make a resource install succeed. Never delete unknown or modified files. Never add telemetry, ads, analytics, accounts, cloud storage or remote AI. Never use a third-party resource host unless Brightdesk explicitly approves and records it.
