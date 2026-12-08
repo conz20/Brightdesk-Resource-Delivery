@@ -1,4 +1,5 @@
-import { lstat, realpath, readdir, readFile, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, lstat, realpath, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const STORE_DIRECTORY = '.brightdesk-resource-store';
@@ -6,9 +7,66 @@ const STAGING_DIRECTORY = 'staging';
 const STAGING_PREFIX = 'resource-';
 const MARKER_FILE = '.brightdesk-stage.json';
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_STAGE_MARKER_BYTES = 4 * 1024;
 
 function compareStableText(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+
+async function readStageMarker(markerPath, observedInfo) {
+  if (observedInfo.size > MAX_STAGE_MARKER_BYTES) return null;
+
+  let handle;
+  try {
+    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+    handle = await open(markerPath, flags);
+  } catch (error) {
+    if (error.code === 'ELOOP' || error.code === 'ENOENT') return null;
+    throw error;
+  }
+
+  try {
+    const before = await handle.stat();
+    if (!before.isFile() ||
+        before.dev !== observedInfo.dev ||
+        before.ino !== observedInfo.ino ||
+        before.size !== observedInfo.size ||
+        before.size > MAX_STAGE_MARKER_BYTES) {
+      return null;
+    }
+
+    // Read at most one byte beyond the limit so recovery never loads
+    // unbounded marker metadata into memory.
+    const buffer = Buffer.alloc(MAX_STAGE_MARKER_BYTES + 1);
+    let bytesRead = 0;
+    while (bytesRead < buffer.length) {
+      const result = await handle.read(
+        buffer,
+        bytesRead,
+        buffer.length - bytesRead,
+        bytesRead,
+      );
+      if (result.bytesRead === 0) break;
+      bytesRead += result.bytesRead;
+    }
+    if (bytesRead > MAX_STAGE_MARKER_BYTES) return null;
+
+    const after = await handle.stat();
+    if (after.dev !== before.dev ||
+        after.ino !== before.ino ||
+        after.size !== before.size ||
+        after.mtimeMs !== before.mtimeMs ||
+        after.ctimeMs !== before.ctimeMs ||
+        bytesRead !== after.size ||
+        after.size > MAX_STAGE_MARKER_BYTES) {
+      return null;
+    }
+
+    return buffer.subarray(0, bytesRead).toString('utf8');
+  } finally {
+    await handle.close();
+  }
 }
 
 function parseStageMarker(text) {
@@ -126,7 +184,8 @@ export async function recoverResourceStore(options = {}) {
         continue;
       }
 
-      const marker = parseStageMarker(await readFile(markerPath, 'utf8'));
+      const markerText = await readStageMarker(markerPath, markerInfo);
+      const marker = markerText === null ? null : parseStageMarker(markerText);
       if (!marker) {
         retained.push({ name: entry.name, reason: 'invalid-marker' });
         continue;
