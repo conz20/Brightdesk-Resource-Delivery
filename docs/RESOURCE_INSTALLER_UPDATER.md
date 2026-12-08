@@ -61,6 +61,18 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 
 **Persistence requirement:** the caller's `persistInventory(nextInventory, expectedState)` adapter must provide one durable atomic write or compare-and-swap. Resource Delivery supplies the expected previous sequence, digest and `expectedInventorySha256`, computed by the exported `fingerprintResourceInventory()` helper. The adapter must compare all three before committing; it cannot make a non-atomic caller adapter safe. If staging fails, the old inventory remains active. A version folder staged before a later batch failure may remain as an unreferenced orphan; it is not activated and is not automatically deleted.
 
+
+### Conservative staging recovery
+
+`recoverResourceStore({ root, withResourceStoreLock, maxAgeMs, now, signal })`
+
+- Acquires the same cross-product resource-store lock used by installation, updating and uninstall.
+- Removes only old directories under `.brightdesk-resource-store/staging/` whose installer-created `.brightdesk-stage.json` marker is valid and older than the configured age (24 hours by default).
+- Retains recent, unknown, unmarked, malformed, symlinked and otherwise unsafe entries.
+- Does not scan, infer ownership of, or delete unreferenced immutable version directories. Those may remain after a batch fails and require a separately designed, inventory-aware cleanup process.
+
+The recovery helper is conservative staging cleanup, not complete orphan-version recovery or proof of crash/power-loss safety. It still needs exact-runtime and Windows/macOS/Linux qualification.
+
 ### Plan and execute resource uninstall
 
 `planResourceUninstall(consumerId, inventory)` is read-only and returns three groups:
@@ -116,7 +128,7 @@ The example is illustrative, not a real payload or production manifest. The prod
 The first implementation is not yet production-ready:
 
 - The caller's atomic inventory adapter and shared cross-process resource-store lock have not been integrated or qualified.
-- A crash can leave an unreferenced version folder or staging folder. Active inventory is unchanged unless its atomic persistence callback commits. Automated orphan/staging recovery is still outstanding.
+- A crash can leave an unreferenced immutable version folder or staging folder. Active inventory is unchanged unless its atomic persistence callback commits. `recoverResourceStore()` removes only old, validly marked staging directories under the shared lock; unreferenced immutable version directories and unknown staging entries are retained.
 - Filesystem race protection assumes the managed root is not writable by untrusted processes. Windows reparse-point behavior and POSIX symlink behavior need platform qualification.
 - The installer uses filesystem rename and file-handle checks that still need Windows, macOS and Linux testing, including interruption and disk-full cases.
 - The uninstaller deletes individual verified files and intentionally leaves empty directories. Directory cleanup and owner-retained cache cleanup are separate future work.
