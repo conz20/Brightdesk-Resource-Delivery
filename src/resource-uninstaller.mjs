@@ -33,6 +33,20 @@ function validateInventory(inventory, maxFileBytes) {
     throw new TypeError('Resource inventory must use schemaVersion 1 and contain a resources array');
   }
 
+  const manifestSequence = inventory.manifestSequence ?? 0;
+  const manifestSha256 = inventory.manifestSha256 ?? null;
+  if (!Number.isSafeInteger(manifestSequence) || manifestSequence < 0) {
+    throw new TypeError('Inventory manifestSequence must be a non-negative safe integer');
+  }
+  if (manifestSequence > 0 &&
+      (typeof manifestSha256 !== 'string' || !SHA256_PATTERN.test(manifestSha256))) {
+    throw new TypeError('Inventory manifestSha256 is required for an accepted manifest sequence');
+  }
+  if (manifestSequence === 0 && manifestSha256 !== null &&
+      (typeof manifestSha256 !== 'string' || !SHA256_PATTERN.test(manifestSha256))) {
+    throw new TypeError('Inventory manifestSha256 must be null or a SHA-256 digest');
+  }
+
   const ids = new Set();
   const paths = new Set();
   const resources = inventory.resources.map(record => {
@@ -80,7 +94,7 @@ function validateInventory(inventory, maxFileBytes) {
     };
   });
 
-  return { schemaVersion: 1, resources };
+  return { schemaVersion: 1, manifestSequence, manifestSha256, resources };
 }
 
 function fingerprint(value) {
@@ -262,7 +276,10 @@ export async function uninstallResources(plan, options = {}) {
 
   // Persist after file operations. If the process stops before persistence,
   // a retry sees missing files as already absent and safely completes cleanup.
-  await persistInventory(cloneJson(nextInventory));
+  await persistInventory(cloneJson(nextInventory), {
+    expectedManifestSequence: inventory.manifestSequence,
+    expectedManifestSha256: inventory.manifestSha256,
+  });
   return deepFreeze({
     removed: removed.sort(),
     alreadyAbsent: alreadyAbsent.sort(),
