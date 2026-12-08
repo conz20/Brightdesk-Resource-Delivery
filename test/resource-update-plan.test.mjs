@@ -72,17 +72,15 @@ test('rejects duplicate current identifiers and duplicate target paths', () => {
     ...currentState,
     resources: [descriptor('duplicate'), descriptor('DUPLICATE')],
   }, verifiedManifest, options), /duplicate/i);
-  const conflicting = makeVerifiedManifest([
+  assert.throws(() => makeVerifiedManifest([
     descriptor('one'), descriptor('two', { path: 'resources/one.bin' }),
-  ], { sequence: 11 });
-  assert.throws(() => planResourceUpdate(currentState, conflicting, options), /duplicate|conflict/i);
+  ], { sequence: 11 }), /duplicate|conflict/i);
 });
 
-test('rejects descriptors whose origin is not approved', () => {
-  const unapproved = makeVerifiedManifest([
+test('rejects descriptors whose origin is not approved during signed-manifest verification', () => {
+  assert.throws(() => makeVerifiedManifest([
     descriptor('new', { url: 'https://unapproved.example/new.bin' }),
-  ], { sequence: 11 });
-  assert.throws(() => planResourceUpdate(currentState, unapproved, options), /approved origin/i);
+  ], { sequence: 11 }), /approved origin/i);
 });
 
 test('rejects a plain object that was not produced by the signed-manifest verifier', () => {
