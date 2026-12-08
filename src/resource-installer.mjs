@@ -4,7 +4,7 @@ import { open, lstat, mkdir, mkdtemp, realpath, rename, rm } from 'node:fs/promi
 import { join } from 'node:path';
 import { downloadResource } from './resource-downloader.mjs';
 import { validateResource } from './resource-manifest.mjs';
-import { planResourceUpdate } from './resource-update-plan.mjs';
+import { isResourceUpdatePlan, planResourceUpdate } from './resource-update-plan.mjs';
 
 const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
 const DEFAULT_MAX_RESOURCE_BYTES = 50 * 1024 * 1024;
@@ -370,21 +370,13 @@ export async function installResource(resource, options = {}) {
   const currentState = resourceStateFromInventory(validatedInventory);
   const plan = planResourceUpdate(currentState, verifiedManifest, { allowedOrigins, maxResourceBytes });
   const id = validatedResource.id.toLowerCase();
-  const subsetPlan = {
-    ...plan,
-    install: plan.install.filter(item => item.id.toLowerCase() === id),
-    update: plan.update.filter(item => item.id.toLowerCase() === id),
-    unchanged: plan.unchanged.filter(item => item.id.toLowerCase() === id),
-    // A single-resource install does not advance the manifest acceptance point.
-    sequence: validatedInventory.manifestSequence,
-    manifestSha256: validatedInventory.manifestSha256,
-  };
-  if (![...subsetPlan.install, ...subsetPlan.update, ...subsetPlan.unchanged].length) {
+  if (![...plan.install, ...plan.update, ...plan.unchanged].some(item => item.id.toLowerCase() === id)) {
     throw new Error('Requested resource is not part of the verified update plan');
   }
-  const result = await updateResources(subsetPlan, {
+  const result = await updateResources(plan, {
     ...options,
     inventory: validatedInventory,
+    resourceIds: [validatedResource.id],
     advanceManifestState: false,
   });
   return result.installed.find(item => item.id.toLowerCase() === id) ?? {
@@ -400,8 +392,8 @@ export async function installResource(resource, options = {}) {
  * inventory active; unreferenced version directories are harmless orphans.
  */
 export async function updateResources(plan, options = {}) {
-  if (!plan || typeof plan !== 'object' || Array.isArray(plan) || plan.schemaVersion !== 1) {
-    throw new TypeError('A resource update plan is required');
+  if (!isResourceUpdatePlan(plan)) {
+    throw new TypeError('A resource update plan must be returned by planResourceUpdate');
   }
   const {
     root,
@@ -440,7 +432,7 @@ export async function updateResources(plan, options = {}) {
   }
 
   const verifiedById = new Map(plan.verifiedResources.map(item => [item.id.toLowerCase(), item]));
-  const changed = [...plan.install, ...plan.update];
+  const changed = [...plannedInstall, ...plannedUpdate];
   const changedIds = new Set();
   for (const descriptor of changed) {
     const signed = verifiedById.get(descriptor.id.toLowerCase());
@@ -451,8 +443,26 @@ export async function updateResources(plan, options = {}) {
     changedIds.add(descriptor.id.toLowerCase());
   }
 
+  let plannedInstall = plan.install;
+  let plannedUpdate = plan.update;
+  let plannedUnchanged = plan.unchanged;
+  if (options.resourceIds !== undefined) {
+    if (!Array.isArray(options.resourceIds) || options.resourceIds.length === 0 ||
+        options.resourceIds.some(id => typeof id !== 'string' || id.length === 0)) {
+      throw new TypeError('resourceIds must be a non-empty array of resource identifiers');
+    }
+    const selectedIds = new Set(options.resourceIds.map(id => id.normalize('NFC').toLowerCase()));
+    plannedInstall = plan.install.filter(item => selectedIds.has(item.id.normalize('NFC').toLowerCase()));
+    plannedUpdate = plan.update.filter(item => selectedIds.has(item.id.normalize('NFC').toLowerCase()));
+    plannedUnchanged = plan.unchanged.filter(item => selectedIds.has(item.id.normalize('NFC').toLowerCase()));
+    const selectedCount = plannedInstall.length + plannedUpdate.length + plannedUnchanged.length;
+    if (selectedCount !== selectedIds.size) {
+      throw new Error('resourceIds contains an identifier that is not in the verified update plan');
+    }
+  }
+
   const existingById = new Map(currentInventory.resources.map(item => [item.id.toLowerCase(), item]));
-  for (const descriptor of plan.unchanged) {
+  for (const descriptor of plannedUnchanged) {
     const existing = existingById.get(descriptor.id.toLowerCase());
     if (!existing || existing.version !== descriptor.version ||
         existing.logicalPath !== descriptor.path || existing.size !== descriptor.size ||
@@ -468,7 +478,7 @@ export async function updateResources(plan, options = {}) {
     allowedOrigins,
     maxResourceBytes,
   });
-  for (const descriptor of plan.unchanged) {
+  for (const descriptor of plannedUnchanged) {
     const stored = nextInventory.resources.find(item => item.id.toLowerCase() === descriptor.id.toLowerCase());
     if (!stored.consumers.includes(consumerId)) stored.consumers.push(consumerId);
     stored.consumers.sort();
@@ -489,7 +499,7 @@ export async function updateResources(plan, options = {}) {
       logicalPath: item.resource.path,
       status: item.previous ? 'updated' : 'installed',
     })),
-    unchanged: plan.unchanged.map(item => item.id),
+    unchanged: plannedUnchanged.map(item => item.id),
     removalCandidates: (plan.removalCandidates ?? []).map(item => item.id),
     inventory: finalInventory,
   };
