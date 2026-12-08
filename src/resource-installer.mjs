@@ -445,7 +445,11 @@ export async function updateResources(plan, options = {}) {
         options.resourceIds.some(id => typeof id !== 'string' || id.length === 0)) {
       throw new TypeError('resourceIds must be a non-empty array of resource identifiers');
     }
-    const selectedIds = new Set(options.resourceIds.map(id => id.normalize('NFC').toLowerCase()));
+    const normalizedSelectedIds = options.resourceIds.map(id => id.normalize('NFC').toLowerCase());
+    const selectedIds = new Set(normalizedSelectedIds);
+    if (selectedIds.size !== normalizedSelectedIds.length) {
+      throw new TypeError('resourceIds must not contain duplicates');
+    }
     plannedInstall = plan.install.filter(item => selectedIds.has(item.id.normalize('NFC').toLowerCase()));
     plannedUpdate = plan.update.filter(item => selectedIds.has(item.id.normalize('NFC').toLowerCase()));
     plannedUnchanged = plan.unchanged.filter(item => selectedIds.has(item.id.normalize('NFC').toLowerCase()));
