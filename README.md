@@ -40,7 +40,7 @@ These are capabilities present in the proposed PR branch, not in `main`. The con
 
 The previous fully verified implementation head `e869d4537b204cb3dc795d14320da80060e6f50b` passed `npm run verify` with Node.js 26.14.0 on all three GitHub-hosted platforms: Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon). See [Brightdesk-Assets validation run 48053041434](https://github.com/conz20/Brightdesk-Assets/actions/runs/48053041434). That result applies to that exact commit only.
 
-The latest implementation PR head is `03e68b2a700efa02a4095b11409727082b6fffc3`. Its exact-head validation is tracked by [Brightdesk-Assets run 48054227879](https://github.com/conz20/Brightdesk-Assets/actions/runs/48054227879). **Ubuntu 24.04 and Windows Server 2025 have passed; macOS 26 (Apple Silicon) is still queued.** The latest head is therefore not yet fully verified across all three platforms. Do not treat a queued job as a pass.
+The latest implementation PR head `03e68b2a700efa02a4095b11409727082b6fffc3` passed exact-head validation in [Brightdesk-Assets run 48054227879](https://github.com/conz20/Brightdesk-Assets/actions/runs/48054227879). **Ubuntu 24.04 — passed; Windows Server 2025 — passed; macOS 26 (Apple Silicon) — passed.** Each platform checked out the same pinned commit and completed the Node.js 26.14.0 runtime, syntax and automated-test verification on standard GitHub-hosted runners.
 
 These automated results do not qualify native filesystem and recovery behavior, power-loss or disk-full safety, production signing-key operations, a connected product inventory/lock adapter, official resource publication or product runtime integration.
 
