@@ -27,7 +27,7 @@ const runUninstall = (plan, currentInventory, options) => uninstallResources(pla
   ...options,
   getCurrentInventory: async () => currentInventory,
   withResourceStoreLock: async operation => operation(),
-  authorizeResourceRemoval: async () => true,
+  authorizeResourceRemoval: options.authorizeResourceRemoval ?? (async () => true),
 });
 let persisted;
 let persistedExpected;
@@ -349,5 +349,38 @@ test('does not follow a symbolic link at the final managed file path', async () 
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
+  }
+});
+
+
+test('recovers safely when inventory persistence fails after an approved file deletion', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  const starting = inventory(record());
+  const plan = planResourceUninstall('brightdesk-pages', starting);
+  persisted = undefined;
+  try {
+    await mkdir(join(root, record().path, '..'), { recursive: true });
+    await writeFile(join(root, record().path), bytes);
+    await assert.rejects(uninstallResources(plan, {
+      root,
+      getCurrentInventory: async () => starting,
+      withResourceStoreLock: async operation => operation(),
+      authorizeResourceRemoval: async () => true,
+      persistInventory: async () => { throw new Error('inventory storage unavailable'); },
+    }), /inventory storage unavailable/i);
+    await assert.rejects(readFile(join(root, record().path)), { code: 'ENOENT' });
+
+    const retry = await uninstallResources(plan, {
+      root,
+      getCurrentInventory: async () => starting,
+      withResourceStoreLock: async operation => operation(),
+      authorizeResourceRemoval: async () => true,
+      persistInventory: persist,
+    });
+    assert.deepEqual(retry.removed, []);
+    assert.deepEqual(retry.alreadyAbsent, ['dictionary-en-AU']);
+    assert.deepEqual(persisted.resources, []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
