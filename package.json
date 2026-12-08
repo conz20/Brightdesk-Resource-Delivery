@@ -5,10 +5,10 @@
   "type": "module",
   "description": "Shared, secure resource downloading and installation infrastructure for Brightdesk.",
   "engines": {
-    "node": "24.22.3"
+    "node": "26.14.0"
   },
   "scripts": {
-    "check:node": "node -e \"if (process.version !== 'v24.22.3') { console.error('Expected Node.js v24.22.3; found ' + process.version); process.exit(1); }\"",
+    "check:node": "node -e \"if (process.version !== 'v26.14.0') { console.error('Expected Node.js v26.14.0; found ' + process.version); process.exit(1); }\"",
     "check": "node --check src/index.mjs && node --check src/resource-manifest.mjs && node --check src/resource-downloader.mjs && node --check src/signed-manifest.mjs && node --check src/resource-update-plan.mjs && node --check src/resource-uninstaller.mjs && node --check src/resource-installer.mjs && node --check src/resource-inventory-fingerprint.mjs",
     "test": "node --test",
     "verify": "npm run check:node && npm run check && npm test"
