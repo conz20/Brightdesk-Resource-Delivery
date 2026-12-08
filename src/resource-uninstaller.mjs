@@ -5,6 +5,8 @@ import { resolveResourcePath, validateResource } from './resource-manifest.mjs';
 
 const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
 const DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MANAGED_STORE_PREFIX = '.brightdesk-resource-store/versions/';
+const HASHED_SEGMENT_PATTERN = /^[a-f0-9]{64}$/;
 const CONSUMER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 
@@ -64,6 +66,16 @@ function validateInventory(inventory, maxFileBytes) {
       throw new Error(`Duplicate consumer claim for resource: ${record.id}`);
     }
 
+    if (typeof record.logicalPath !== 'string' || record.logicalPath.length === 0) {
+      throw new TypeError('Managed resource logicalPath is required');
+    }
+    const managedSegments = typeof record.path === 'string' ? record.path.split('/') : [];
+    if (!record.path.startsWith(MANAGED_STORE_PREFIX) ||
+        !HASHED_SEGMENT_PATTERN.test(managedSegments[2] ?? '') ||
+        !HASHED_SEGMENT_PATTERN.test(managedSegments[3] ?? '') ||
+        managedSegments.length < 5) {
+      throw new TypeError('Managed resource path must be inside the Resource Delivery version store');
+    }
     const validated = validateResource({
       id: record.id,
       version: record.version,
@@ -76,6 +88,14 @@ function validateInventory(inventory, maxFileBytes) {
       maxBytes: maxFileBytes,
     });
 
+    validateResource({
+      id: validated.id,
+      version: validated.version,
+      url: 'https://resource-delivery.invalid/logical-entry',
+      path: record.logicalPath,
+      size: validated.size,
+      sha256: validated.sha256,
+    }, { allowedOrigins: ['https://resource-delivery.invalid'], maxBytes: maxFileBytes });
     const id = validated.id.normalize('NFC').toLowerCase();
     const path = validated.path.normalize('NFC').toLowerCase();
     if (ids.has(id)) throw new Error(`Duplicate managed resource identifier: ${validated.id}`);
