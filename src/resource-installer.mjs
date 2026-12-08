@@ -11,6 +11,7 @@ const DEFAULT_MAX_RESOURCE_BYTES = 50 * 1024 * 1024;
 const CONSUMER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 const STORE_DIRECTORY = '.brightdesk-resource-store';
+const MANAGED_STORE_PREFIX = '.brightdesk-resource-store/versions/';
 
 function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
@@ -57,6 +58,13 @@ function validateInventory(inventory, maxBytes) {
         record.consumers.some(id => typeof id !== 'string' || !CONSUMER_ID_PATTERN.test(id)) ||
         new Set(record.consumers).size !== record.consumers.length) {
       throw new TypeError('Inventory resource ownership metadata is invalid');
+    }
+    const managedSegments = typeof record.path === 'string' ? record.path.split('/') : [];
+    if (!record.path.startsWith(MANAGED_STORE_PREFIX) ||
+        !SHA256_PATTERN.test(managedSegments[2] ?? '') ||
+        !SHA256_PATTERN.test(managedSegments[3] ?? '') ||
+        managedSegments.length < 5) {
+      throw new TypeError('Inventory path must be inside the Resource Delivery version store');
     }
     const validated = validateResource({
       id: record.id,
