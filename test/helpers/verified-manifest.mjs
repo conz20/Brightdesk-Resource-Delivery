@@ -5,14 +5,12 @@ const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const keyId = 'brightdesk-test-resource-key';
 const trustedKeys = new Map([[keyId, publicKey]]);
 const allowedOrigins = ['https://resources.brightdesk.example'];
-const now = Date.parse('2026-11-29T12:00:00.000Z');
 
-export function makeVerifiedManifest(resources, {
-  sequence = 1,
-  issuedAt = '2026-11-29T11:00:00.000Z',
-  expiresAt = '2026-12-29T11:00:00.000Z',
-  now: verificationTime = now,
-} = {}) {
+export function makeVerifiedManifest(resources, options = {}) {
+  const verificationTime = options.now ?? Date.now();
+  const issuedAt = options.issuedAt ?? new Date(verificationTime - 60 * 60 * 1000).toISOString();
+  const expiresAt = options.expiresAt ?? new Date(verificationTime + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const sequence = options.sequence ?? 1;
   const manifest = {
     schemaVersion: 1,
     keyId,
