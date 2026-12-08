@@ -358,3 +358,35 @@ test('does not prune empty version directories without a current inventory reade
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('retains symlinked immutable-version directories without following them', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-version-link-'));
+  const outside = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-version-outside-'));
+  try {
+    const idHash = hashSegment('linked-orphan');
+    const versionHash = hashSegment('1.0.0');
+    const versions = join(root, '.brightdesk-resource-store', 'versions');
+    const idDirectory = join(versions, idHash);
+    const linkPath = join(idDirectory, versionHash);
+    await mkdir(idDirectory, { recursive: true });
+    await writeFile(join(outside, 'keep.txt'), 'keep');
+    await symlink(outside, linkPath, 'dir');
+
+    const result = await recoverResourceStore({
+      root,
+      withResourceStoreLock: withLock,
+      getCurrentInventory: async () => emptyInventory(),
+      orphanVersionMaxAgeMs: 0,
+    });
+
+    assert.deepEqual(result.removedVersionDirectories, []);
+    assert.deepEqual(result.retainedVersionDirectories, [{
+      path: '.brightdesk-resource-store/versions/' + idHash + '/' + versionHash,
+      reason: 'unsafe-entry',
+    }]);
+    assert.equal(await readFile(join(outside, 'keep.txt'), 'utf8'), 'keep');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
