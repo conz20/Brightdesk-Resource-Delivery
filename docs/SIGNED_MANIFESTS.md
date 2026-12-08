@@ -29,7 +29,7 @@ See [resource-manifest.v1.schema.json](../schemas/resource-manifest.v1.schema.js
 - Signature: detached, canonical Base64 encoding of exactly 64 bytes.
 - Signed message: the exact UTF-8 bytes of the manifest file, including whitespace and key order.
 - The signature is checked before UTF-8 decoding and JSON parsing.
-- Duplicate JSON object property names are rejected before manifest parsing, including names that become identical after JSON escape decoding (for example, `sequence` and `\\u0073equence`). This prevents parser-differential interpretations of signed bytes.
+- Duplicate JSON object property names are rejected before manifest parsing, including names that become identical after JSON escape decoding (for example, `sequence` and `\u0073equence`). This prevents parser-differential interpretations of signed bytes.
 - Do not parse and re-serialize the JSON between signing and verification. Even a harmless whitespace change changes the signed bytes.
 
 A `keyId` in the API must match both the caller-selected trusted public key and the `keyId` field inside the signed manifest.
