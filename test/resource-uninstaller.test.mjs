@@ -214,3 +214,9 @@ test('accepts case-normalized resource IDs only with the canonical hashed direct
   const plan = planResourceUninstall('brightdesk-pages', inventory(upper));
   assert.deepEqual(plan.delete.map(item => item.id), ['Dictionary-en-AU']);
 });
+
+test('rejects an inventory record with a missing managed path cleanly', () => {
+  assert.throws(() => planResourceUninstall('brightdesk-pages', inventory(
+    record({ path: null }),
+  )), /managed path.*string|version store/i);
+});
