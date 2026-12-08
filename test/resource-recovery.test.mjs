@@ -99,6 +99,41 @@ test('retains oversized staging markers instead of reading unbounded metadata', 
   }
 });
 
+test('honours cancellation after marker validation and before staging removal', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-'));
+  try {
+    const now = Date.now();
+    const stage = await makeStage(root, 'resource-cancel-before-removal', new Date(now - 60_000).toISOString());
+    const controller = new AbortController();
+    let abortedReads = 0;
+    const signal = new Proxy(controller.signal, {
+      get(target, property) {
+        if (property === 'aborted') {
+          abortedReads += 1;
+          if (abortedReads === 3) {
+            controller.abort(new Error('Recovery cancelled before staging cleanup'));
+          }
+          return target.aborted;
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+    await assert.rejects(recoverResourceStore({
+      root,
+      withResourceStoreLock: withLock,
+      maxAgeMs: 0,
+      now,
+      signal,
+    }), /Recovery cancelled before staging cleanup/);
+
+    await readFile(join(stage, 'payload.download'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('does not follow or remove symlinked staging entries', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-'));
   const outside = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-outside-'));
