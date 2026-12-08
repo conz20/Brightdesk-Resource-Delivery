@@ -349,8 +349,8 @@ export async function uninstallResources(plan, options = {}) {
         nextInventory.resources = nextInventory.resources.filter(item => item.id !== resource.id);
         continue;
       }
+      if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
       try {
-        if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
         await unlink(inspection.target);
         removed.push(resource.id);
         nextInventory.resources = nextInventory.resources.filter(item => item.id !== resource.id);
