@@ -872,3 +872,25 @@ test('supports a deliberate partial update without advancing the sequence and fi
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test('does not report an update as successful when the inventory adapter does not commit it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-no-commit-'));
+  const current = emptyInventory();
+  const resource = descriptor('inventory-no-commit', 'verified payload');
+  try {
+    const plan = planResourceUpdate(
+      stateFromInventory(current),
+      manifest([resource], 1),
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    await assert.rejects(updateResources(plan, {
+      ...options(root, current, async () => {}, async () => responseFor('verified payload')),
+      getCurrentInventory: async () => current,
+      persistInventory: async () => {},
+    }), /inventory.*persist|persist.*inventory|read-back/i);
+    assert.deepEqual(current, emptyInventory());
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
