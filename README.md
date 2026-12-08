@@ -2,7 +2,7 @@
 
 Shared, secure resource downloading, installation, updating and ownership-checked cleanup infrastructure for Brightdesk.
 
-> **Status: implementation foundation on a draft pull request — not production-approved.** This repository now contains the signed-manifest verifier and downloader, deterministic update planner, immutable versioned resource installer, batch resource updater and ownership-aware resource uninstaller. Exact pinned-runtime verification, an atomic inventory adapter, crash/orphan recovery, Windows/macOS/Linux qualification, signing-key operations and product integration remain outstanding.
+> **Status: implementation foundation on a draft pull request — not production-approved.** This repository now contains the signed-manifest verifier and downloader, deterministic update planner, immutable versioned resource installer, batch resource updater and ownership-aware resource uninstaller. Exact pinned-runtime verification, a connected atomic inventory adapter, recovery of unreferenced immutable version directories, Windows/macOS/Linux qualification, signing-key operations and product integration remain outstanding.
 
 ## Purpose and ownership
 
@@ -27,6 +27,8 @@ No customer documents, telemetry, advertisements, analytics, accounts, cloud sto
 - **resource-update-plan.mjs:** deterministic install/update/unchanged/removal-candidate planning. Missing manifest entries are not automatically deleted.
 - **resource-installer.mjs:** immutable versioned storage, single-resource installation and batch updates. Changed files are staged before the active inventory is persisted.
 - **resource-uninstaller.mjs:** read-only dry-run, consumer-claim release and deletion of exact unchanged files only inside Resource Delivery's managed version store.
+- **resource-inventory-fingerprint.mjs:** canonical JSON SHA-256 fingerprints for atomic inventory compare-and-swap adapters.
+- **resource-recovery.mjs:** conservative cleanup of old, validly marked staging directories; unknown entries and unreferenced immutable version directories are retained.
 
 See the resource lifecycle contract in docs/RESOURCE_INSTALLER_UPDATER.md for API signatures, inventory format, ownership rules and current limitations.
 
@@ -36,7 +38,7 @@ The installer, updater and uninstaller use one consumer-owned JSON inventory con
 
 The product must provide a persistInventory(nextInventory, expectedState) callback that performs one durable atomic write or compare-and-swap, a getCurrentInventory() reader, and one cross-process withResourceStoreLock(operation) shared by every product using the same resource store. Resource Delivery supplies the expected prior manifest sequence, digest and canonical full-inventory fingerprint; fingerprintResourceInventory() is exported for the adapter. A plain non-atomic write is not sufficient. The inventory must be stored in an application-owned location not writable by untrusted local processes; it must never be reconstructed by scanning files.
 
-Multi-resource updates stage every changed payload first and then make the inventory change in one commit. A failure during staging leaves the old inventory active. A completed version directory can remain unreferenced after a later batch failure; automated staging/orphan recovery is still outstanding.
+Multi-resource updates stage every changed payload first and then make the inventory change in one commit. A failure during staging leaves the old inventory active. A completed version directory can remain unreferenced after a later batch failure. `recoverResourceStore()` removes only old staging directories with valid installer markers; it deliberately does not scan for or delete unreferenced immutable version directories.
 
 Uninstall planning separates shared resources, owner-retained resources and files eligible for removal. Installer, updater, uninstaller and staging recovery must all use the same cross-process resource-store lock. Execution reloads the inventory under a cross-process lock shared by all products using the resource store, rejecting stale dry-run plans before deleting anything. The uninstaller only deletes exact digest-matching regular files whose inventory path is inside .brightdesk-resource-store/versions/. Modified files, symlinks, unsafe path components and customer files are left untouched. Empty directories are intentionally retained.
 
@@ -57,7 +59,7 @@ Do not integrate or release this package to customer applications until:
 1. The full suite passes on the exact pinned Node.js runtime at the exact PR head.
 2. Windows, macOS and Linux filesystem, link/reparse-point, replacement, cancellation, permission, disk-full and crash tests pass.
 3. The product-provided inventory adapter is implemented, durable, atomic and concurrency-safe.
-4. Staging/orphan recovery and interrupted-uninstall recovery are implemented and verified.
+4. Marker-backed staging recovery and idempotent interrupted-uninstall handling are implemented in the first draft, but exact-runtime and cross-platform verification remain outstanding. Unreferenced immutable version directories are not automatically removed.
 5. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery are approved.
 6. Resource owners approve provenance, licences and redistribution terms.
 7. One low-risk consumer integrates the package with offline, rollback and restart tests.
