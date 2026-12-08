@@ -61,6 +61,7 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 - Persists the complete new inventory once, with the expected prior manifest sequence, manifest digest and canonical full-inventory fingerprint supplied to the persistence adapter.
 - Retains resources missing from the new manifest; their removal is not automatic.
 - Requires explicit `allowSharedUpdate: true` before replacing a payload still claimed by another product. Resource versions are immutable: the same resource ID and version cannot be reused with different bytes or a different logical path.
+- Does not accept a caller-supplied `ownerApprovedRemoval` value. It preserves an existing owner-controlled value but cannot grant or revoke resource-owner approval.
 
 **Persistence requirement:** the caller's `persistInventory(nextInventory, expectedState)` adapter must provide one durable atomic write or compare-and-swap. Resource Delivery supplies the expected previous sequence, digest and `expectedInventorySha256`, computed by the exported `fingerprintResourceInventory()` helper. The adapter must compare all three before committing; it cannot make a non-atomic caller adapter safe. If staging fails, the old inventory remains active. A version folder staged before a later batch failure may remain as an unreferenced orphan; it is not activated and is not automatically deleted.
 
