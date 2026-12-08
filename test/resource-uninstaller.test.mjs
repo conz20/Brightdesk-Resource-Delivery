@@ -174,3 +174,21 @@ test('refuses a stale dry-run when another consumer has since claimed the resour
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('rejects a copied or reconstructed uninstall plan', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  try {
+    await mkdir(join(root, record().path, '..'), { recursive: true });
+    await writeFile(join(root, record().path), bytes);
+    const starting = inventory(record());
+    const plan = planResourceUninstall('brightdesk-pages', starting);
+    const copied = { ...plan };
+    await assert.rejects(runUninstall(copied, starting, {
+      root,
+      persistInventory: persist,
+    }), /planResourceUninstall/i);
+    assert.deepEqual(await readFile(join(root, record().path)), bytes);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
