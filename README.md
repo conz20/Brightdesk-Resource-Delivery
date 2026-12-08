@@ -64,3 +64,9 @@ Do not integrate or release this package to customer applications until:
 8. Human security and release approval is recorded.
 
 No production key, live resource endpoint or real resource payload is included in this foundation.
+
+## Speech-recognition model resources
+
+The speech-model delivery contract is documented in [Speech-model resource delivery](docs/SPEECH-MODEL-RESOURCE-DELIVERY.md). Brightdesk-Voice retains ownership of recognition capability, model-pack manifests, measured quality and admission decisions. Resource Delivery provides the shared transport and local resource lifecycle only. The speech catalogue, signing-key operations, approved model packs and product integration are not yet implemented.
+
+The shared speech resource store must use the same immutable version directories and consumer-owned inventory described above. All products share one store and cross-process inventory lock; removing one product releases only its own claim and must not delete a speech model still used by another product.
