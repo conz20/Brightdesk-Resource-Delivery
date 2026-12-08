@@ -145,10 +145,14 @@ export function planResourceUpdate(currentState, verifiedManifest, options = {})
       install.push(next);
       continue;
     }
-    const same = previous.version === next.version &&
+    const sameVersion = previous.version === next.version;
+    const same = sameVersion &&
       previous.path.normalize('NFC').toLowerCase() === next.path.normalize('NFC').toLowerCase() &&
       previous.size === next.size &&
       previous.sha256.toLowerCase() === next.sha256.toLowerCase();
+    if (sameVersion && !same) {
+      throw new Error(`Resource ${next.id} version ${next.version} is immutable; changed content or path requires a new version`);
+    }
     (same ? unchanged : update).push(next);
   }
 
