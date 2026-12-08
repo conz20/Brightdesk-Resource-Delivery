@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parse, resolve } from 'node:path';
 import { resolveResourcePath } from '../src/resource-manifest.mjs';
 
 test('resolves valid resource paths when the destination is the filesystem root', () => {
-  assert.equal(resolveResourcePath('/', 'tmp/brightdesk/resource.bin'), '/tmp/brightdesk/resource.bin');
+  const filesystemRoot = parse(process.cwd()).root;
+  assert.equal(
+    resolveResourcePath(filesystemRoot, 'tmp/brightdesk/resource.bin'),
+    resolve(filesystemRoot, 'tmp', 'brightdesk', 'resource.bin'),
+  );
 });
 
 test('rejects traversal outside the destination root', () => {
