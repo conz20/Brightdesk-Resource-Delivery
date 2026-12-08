@@ -70,15 +70,17 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 
 ### Conservative staging recovery
 
-`recoverResourceStore({ root, withResourceStoreLock, maxAgeMs, now, signal })`
+`recoverResourceStore({ root, withResourceStoreLock, getCurrentInventory, maxAgeMs, orphanVersionMaxAgeMs, now, signal })`
 
 - Acquires the same cross-product resource-store lock used by installation, updating and uninstall.
 - Removes only old directories under `.brightdesk-resource-store/staging/` whose installer-created `.brightdesk-stage.json` marker is valid and older than the configured age (24 hours by default).
+- When `getCurrentInventory()` is supplied, reads and validates the complete inventory while holding that lock before any cleanup. It removes only old, empty leaf version directories whose exact ID/version hash path is not referenced by any inventory record (24-hour orphan grace period by default).
+- If `getCurrentInventory` is not supplied, immutable-version pruning is disabled. Referenced, recent, non-empty, malformed, symlinked and otherwise uncertain entries are retained. Pruning uses non-recursive `rmdir`; it never deletes a payload file or recursively removes a version directory.
 - Reads at most 4 KiB of marker metadata. The marker is opened without following a symbolic link where the platform supports that flag, and the opened file's identity, size and modification metadata are checked before and after the bounded read.
 - Retains recent, unknown, unmarked, malformed, oversized, changed-during-read, symlinked and otherwise unsafe entries.
-- Does not scan, infer ownership of, or delete unreferenced immutable version directories. Those may remain after a batch fails and require a separately designed, inventory-aware cleanup process.
+- Does not infer ownership from folder contents or delete non-empty immutable version directories. A narrow empty-directory cleanup is allowed only against a validated inventory snapshot obtained under the shared lock.
 
-The recovery helper is conservative staging cleanup, not complete orphan-version recovery or proof of crash/power-loss safety. It still needs exact-runtime and Windows/macOS/Linux qualification.
+The recovery helper performs conservative marker-backed staging cleanup and optional inventory-aware cleanup of old empty orphan version directories; it is not complete recovery of non-empty orphan payloads or proof of crash/power-loss safety. It still needs exact-runtime and Windows/macOS/Linux qualification.
 
 ### Plan and execute resource uninstall
 
@@ -135,7 +137,7 @@ The example is illustrative, not a real payload or production manifest. The prod
 The first implementation is not yet production-ready:
 
 - The caller's atomic inventory adapter and shared cross-process resource-store lock have not been integrated or qualified.
-- A crash can leave an unreferenced immutable version folder or staging folder. Active inventory is unchanged unless its atomic persistence callback commits. `recoverResourceStore()` removes only old, validly marked staging directories under the shared lock; unreferenced immutable version directories and unknown staging entries are retained.
+- A crash can leave an unreferenced immutable version folder or staging folder. Active inventory is unchanged unless its atomic persistence callback commits. `recoverResourceStore()` removes old, validly marked staging directories and, when given the locked current inventory, prunes only old empty unreferenced version directories. Non-empty orphan payload directories and unknown staging entries are retained.
 - Filesystem race protection assumes the managed root is not writable by untrusted processes. Windows reparse-point behavior and POSIX symlink behavior need platform qualification.
 - Installer publication now uses same-filesystem hard links rather than rename-overwrite semantics. Hard-link creation, file-handle checks, no-clobber behavior and failure cleanup still need Windows, macOS and Linux testing, including interruption and disk-full cases.
 - The uninstaller deletes individual verified files and intentionally leaves empty directories. Directory cleanup and owner-retained cache cleanup are separate future work.
