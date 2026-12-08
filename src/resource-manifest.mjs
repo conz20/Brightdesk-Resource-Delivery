@@ -45,11 +45,13 @@ export function validateResource(resource, options = {}) {
 
   const resourcePath = resource.path;
   const segments = resourcePath.split('/');
+  if (segments[0] === '.brightdesk-stage.json') {
+    throw new TypeError('Resource path uses a reserved installer staging-marker name');
+  }
   if (resourcePath.length > 1024 ||
       resourcePath.includes('\\') ||
       resourcePath.includes('\0') ||
       isAbsolute(resourcePath) ||
-      segments[0] === '.brightdesk-stage.json' ||
       segments.some(part =>
         part === '' ||
         part === '.' ||
