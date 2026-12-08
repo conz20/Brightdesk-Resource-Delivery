@@ -303,8 +303,13 @@ async function applyResourceBatch(resources, currentInventory, options) {
       maxBytes: maxResourceBytes,
     });
     const previous = byId.get(validated.id.toLowerCase());
-    if (previous && previous.version !== validated.version &&
-        previous.consumers.some(id => id !== consumerId) && !allowSharedUpdate) {
+    const changesExistingPayload = previous && (
+      previous.version !== validated.version ||
+      previous.logicalPath !== validated.path ||
+      previous.size !== validated.size ||
+      previous.sha256.toLowerCase() !== validated.sha256.toLowerCase()
+    );
+    if (changesExistingPayload && previous.consumers.some(id => id !== consumerId) && !allowSharedUpdate) {
       throw new Error(`Updating shared resource ${validated.id} requires allowSharedUpdate approval`);
     }
     const managedPath = await stageAndPromote(validated, {
