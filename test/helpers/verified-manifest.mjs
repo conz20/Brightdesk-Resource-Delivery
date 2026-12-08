@@ -11,6 +11,7 @@ export function makeVerifiedManifest(resources, {
   sequence = 1,
   issuedAt = '2026-11-29T11:00:00.000Z',
   expiresAt = '2026-12-29T11:00:00.000Z',
+  now: verificationTime = now,
 } = {}) {
   const manifest = {
     schemaVersion: 1,
@@ -28,6 +29,6 @@ export function makeVerifiedManifest(resources, {
     keyId,
     trustedKeys,
     allowedOrigins,
-    now,
+    now: verificationTime,
   });
 }
