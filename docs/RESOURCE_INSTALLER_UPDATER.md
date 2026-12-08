@@ -36,7 +36,7 @@ This repository must **not** become the installer, updater or uninstaller for th
 - Returns deterministic `install`, `update`, `unchanged` and `removalCandidates` lists.
 - **Never deletes a resource.** Entries missing from the new manifest remain removal candidates for a separate, reviewed uninstall decision.
 
-The `verifiedManifest` input must be the result of `verifySignedManifest`, not caller-created JSON.
+The `verifiedManifest` input must be the result of `verifySignedManifest`, not caller-created JSON. Verifier-issued trust markers prevent hand-built manifest objects from being accepted, and verified manifests are rejected after their expiry.
 
 ### Install one resource
 
@@ -55,11 +55,11 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 - Accepts a plan produced by `planResourceUpdate`.
 - Validates the plan against the current inventory and checks that changed descriptors are in its verified resource list.
 - Stages all changed payloads before changing the active inventory.
-- Persists the complete new inventory once, with the expected prior manifest sequence and digest supplied to the persistence adapter.
+- Persists the complete new inventory once, with the expected prior manifest sequence, manifest digest and canonical full-inventory fingerprint supplied to the persistence adapter.
 - Retains resources missing from the new manifest; their removal is not automatic.
-- Requires explicit `allowSharedUpdate: true` before changing a resource version still claimed by another product.
+- Requires explicit `allowSharedUpdate: true` before replacing a payload still claimed by another product. Resource versions are immutable: the same resource ID and version cannot be reused with different bytes or a different logical path.
 
-**Persistence requirement:** the caller's `persistInventory(nextInventory, expectedState)` adapter must provide one durable atomic write or compare-and-swap. Resource Delivery supplies the expected previous sequence and digest; it cannot make a non-atomic caller adapter safe. If staging fails, the old inventory remains active. A version folder staged before a later batch failure may remain as an unreferenced orphan; it is not activated and is not automatically deleted.
+**Persistence requirement:** the caller's `persistInventory(nextInventory, expectedState)` adapter must provide one durable atomic write or compare-and-swap. Resource Delivery supplies the expected previous sequence, digest and `expectedInventorySha256`, computed by the exported `fingerprintResourceInventory()` helper. The adapter must compare all three before committing; it cannot make a non-atomic caller adapter safe. If staging fails, the old inventory remains active. A version folder staged before a later batch failure may remain as an unreferenced orphan; it is not activated and is not automatically deleted.
 
 ### Plan and execute resource uninstall
 
@@ -69,9 +69,9 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 - `releaseOnly`: another consumer still claims the resource.
 - `retainByOwner`: last consumer is released, but the owner has not approved physical removal.
 
-`uninstallResources(plan, options)` requires `getCurrentInventory`, `withInventoryLock` and `persistInventory` callbacks, and revalidates the inventory snapshot while the shared cross-process lock is held. It only considers paths under `.brightdesk-resource-store/versions/<64-character-id-hash>/<64-character-version-hash>/...`. Before unlinking, it checks every directory component, rejects links and non-regular files, and verifies the exact file size and SHA-256. It deletes individual files only; it does not recursively delete directories.
+`uninstallResources(plan, options)` requires `getCurrentInventory`, `withInventoryLock` and `persistInventory` callbacks, and revalidates the inventory snapshot while the shared cross-process lock is held. It rejects copied or reconstructed inventory plans by requiring the exact inventory fingerprint created by the dry-run. It only considers paths under `.brightdesk-resource-store/versions/<64-character-id-hash>/<64-character-version-hash>/...`. Before unlinking, it checks every directory component, rejects links and non-regular files, and verifies the exact file size and SHA-256. It deletes individual files only; it does not recursively delete directories.
 
-The persistence adapter receives the expected manifest sequence, manifest digest and canonical full-inventory fingerprint. If deletion succeeds but inventory persistence fails, the next run treats the missing file as already removed and can safely finish the inventory update.
+The persistence adapter receives `expectedManifestSequence`, `expectedManifestSha256` and `expectedInventorySha256`. The fingerprint is deterministic JSON SHA-256 with recursively sorted object keys and preserved array order; use `fingerprintResourceInventory()` rather than inventing a second serialization. If deletion succeeds but inventory persistence fails, the next run treats the missing file as already removed and can safely finish the inventory update.
 
 ## Inventory format
 
@@ -97,7 +97,7 @@ The installer, updater and uninstaller share a consumer-owned inventory:
 }
 ```
 
-The example is illustrative, not a real payload or production manifest. The product must store this inventory in a location writable only by the product and its installer, and commit updates atomically. The inventory is security-sensitive ownership state; do not reconstruct it by scanning folders.
+The example is illustrative, not a real payload or production manifest. The product must store this inventory in a location writable only by the product and its installer, and commit updates atomically. The public `fingerprintResourceInventory(inventory)` helper computes the canonical fingerprint required by compare-and-swap adapters. The inventory is security-sensitive ownership state; do not reconstruct it by scanning folders.
 
 ## Required safety rules
 
@@ -108,14 +108,14 @@ The example is illustrative, not a real payload or production manifest. The prod
 - Shared resources remain while another product still claims them.
 - A modified, replaced, missing-ownership or unknown file is never deleted.
 - User documents, preferences, application binaries, shortcuts and other product-owned files are outside this repository's uninstall scope.
-- Physical deletion requires both a final consumer release and `ownerApprovedRemoval: true`.
+- Physical deletion requires both a final consumer release and `ownerApprovedRemoval: true`. Uninstall execution must re-read the inventory inside a cross-process lock shared by all products using the same resource store.
 - Product application uninstallers remain in their own product repositories.
 
 ## Known limitations and release gates
 
 The first implementation is not yet production-ready:
 
-- The caller's atomic inventory adapter has not been integrated or qualified.
+- The caller's atomic inventory adapter and shared cross-process lock have not been integrated or qualified.
 - A crash can leave an unreferenced version folder or staging folder. Active inventory is unchanged unless its atomic persistence callback commits. Automated orphan/staging recovery is still outstanding.
 - Filesystem race protection assumes the managed root is not writable by untrusted processes. Windows reparse-point behavior and POSIX symlink behavior need platform qualification.
 - The installer uses filesystem rename and file-handle checks that still need Windows, macOS and Linux testing, including interruption and disk-full cases.
