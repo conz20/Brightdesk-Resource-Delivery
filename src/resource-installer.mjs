@@ -431,18 +431,6 @@ export async function updateResources(plan, options = {}) {
     }
   }
 
-  const verifiedById = new Map(plan.verifiedResources.map(item => [item.id.toLowerCase(), item]));
-  const changed = [...plannedInstall, ...plannedUpdate];
-  const changedIds = new Set();
-  for (const descriptor of changed) {
-    const signed = verifiedById.get(descriptor.id.toLowerCase());
-    if (!signed || !descriptorMatches(signed, descriptor)) {
-      throw new Error(`Changed resource ${descriptor.id} is not in the verified manifest plan`);
-    }
-    if (changedIds.has(descriptor.id.toLowerCase())) throw new Error(`Duplicate changed resource: ${descriptor.id}`);
-    changedIds.add(descriptor.id.toLowerCase());
-  }
-
   let plannedInstall = plan.install;
   let plannedUpdate = plan.update;
   let plannedUnchanged = plan.unchanged;
@@ -459,6 +447,18 @@ export async function updateResources(plan, options = {}) {
     if (selectedCount !== selectedIds.size) {
       throw new Error('resourceIds contains an identifier that is not in the verified update plan');
     }
+  }
+
+  const verifiedById = new Map(plan.verifiedResources.map(item => [item.id.toLowerCase(), item]));
+  const changed = [...plannedInstall, ...plannedUpdate];
+  const changedIds = new Set();
+  for (const descriptor of changed) {
+    const signed = verifiedById.get(descriptor.id.toLowerCase());
+    if (!signed || !descriptorMatches(signed, descriptor)) {
+      throw new Error(`Changed resource ${descriptor.id} is not in the verified manifest plan`);
+    }
+    if (changedIds.has(descriptor.id.toLowerCase())) throw new Error(`Duplicate changed resource: ${descriptor.id}`);
+    changedIds.add(descriptor.id.toLowerCase());
   }
 
   const existingById = new Map(currentInventory.resources.map(item => [item.id.toLowerCase(), item]));
