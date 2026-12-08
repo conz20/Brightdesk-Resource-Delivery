@@ -367,6 +367,14 @@ export async function uninstallResources(plan, options = {}) {
       expectedInventorySha256: currentFingerprint,
     });
 
+    // Verify the commit while the shared store lock is still held. This catches
+    // adapters that return without saving or that expose a different inventory.
+    const persistedInventory = validateInventory(await getCurrentInventory(), maxFileBytes);
+    const expectedCommittedInventory = validateInventory(nextInventory, maxFileBytes);
+    if (fingerprintResourceInventory(persistedInventory) !== fingerprintResourceInventory(expectedCommittedInventory)) {
+      throw new Error('Resource inventory persistence did not commit the expected state; read-back does not match');
+    }
+
     return deepFreeze({
       removed: removed.sort(),
       alreadyAbsent: alreadyAbsent.sort(),
