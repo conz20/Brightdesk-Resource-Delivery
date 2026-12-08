@@ -26,7 +26,7 @@ const persist = async (next, expected) => { persisted = next; persistedExpected 
 const runUninstall = (plan, currentInventory, options) => uninstallResources(plan, {
   ...options,
   getCurrentInventory: async () => currentInventory,
-  withInventoryLock: async operation => operation(),
+  withResourceStoreLock: async operation => operation(),
   authorizeResourceRemoval: async () => true,
 });
 let persisted;
