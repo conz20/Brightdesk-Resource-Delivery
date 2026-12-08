@@ -60,7 +60,7 @@ function validateInventory(inventory, maxBytes) {
       throw new TypeError('Inventory resource ownership metadata is invalid');
     }
     const managedSegments = typeof record.path === 'string' ? record.path.split('/') : [];
-    if (!record.path.startsWith(MANAGED_STORE_PREFIX) ||
+    if (typeof record.path !== 'string' || !record.path.startsWith(MANAGED_STORE_PREFIX) ||
         !SHA256_PATTERN.test(managedSegments[2] ?? '') ||
         !SHA256_PATTERN.test(managedSegments[3] ?? '') ||
         managedSegments.length < 5) {
@@ -219,7 +219,6 @@ async function stageAndPromote(resource, options) {
       onProgress,
     });
 
-    const versionParent = dirname(join(root, relativeVersionDirectory));
     await ensureDirectories(root, [...relativeVersionDirectory.split(/[\\/]/).slice(0, -1)]);
     const versionRoot = join(root, relativeVersionDirectory);
     try {
