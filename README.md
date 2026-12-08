@@ -2,7 +2,7 @@
 
 Shared infrastructure for securely downloading, verifying, installing, updating and removing approved Brightdesk resource payloads.
 
-> **Reviewed: 8 December 2026. Main branch status: documentation and specifications.** The resource-delivery runtime implementation is being developed in [draft PR #1](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/1). That implementation has not been merged into `main`, is not production-approved and must not be treated as a released or integrated library.
+> **Reviewed: 8 December 2026. Main branch status: documentation and specifications.** The resource-delivery runtime implementation is being developed in [draft PR #1](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/1). It has not been merged into `main`, is not production-approved and must not be treated as a released or integrated library.
 
 ## Purpose
 
@@ -29,19 +29,20 @@ The open [secure resource-delivery foundation PR](https://github.com/conz20/Brig
 - Safe resource descriptors and portable paths.
 - Deterministic install, update, unchanged and removal-candidate planning.
 - Single-resource installation and batch updates using immutable versioned storage, a shared cross-product lock and a consumer-owned inventory persistence contract.
-- Ownership-aware uninstall planning and deletion, plus canonical inventory fingerprints.
-- Conservative recovery of old staging folders with valid installer markers. Unknown entries and unreferenced immutable version folders are retained.
-- **118 automated test declarations across 14 Node.js test files.**
+- Ownership-aware uninstall planning and deletion, plus canonical inventory fingerprints and read-back verification after inventory persistence.
+- Conservative recovery of old staging directories with valid installer markers.
+- Inventory-aware orphan recovery: when the complete current inventory is read under the shared lock, recovery may remove only old, empty immutable-version directories that are not referenced by that inventory. Removal uses non-recursive `rmdir`; non-empty payload directories are never recursively deleted. Without the inventory reader, immutable-version pruning is disabled.
+- **128 automated test declarations across 14 Node.js test files.**
 
 These are capabilities present in the proposed PR branch, not in `main`. The consuming product still has to provide a durable, atomic, concurrency-safe inventory adapter and shared cross-process lock.
 
 ## Verification status
 
-The earlier feature-branch commit `d7be68d4d7740a8039073e3327dd08789ea2e80a` passed the exact `npm run verify` command with Node.js 26.14.0 on all three GitHub-hosted platforms: Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon). See [Brightdesk-Assets validation run 48051157295](https://github.com/conz20/Brightdesk-Assets/actions/runs/48051157295).
+The previous fully verified implementation head `e869d4537b204cb3dc795d14320da80060e6f50b` passed `npm run verify` with Node.js 26.14.0 on all three GitHub-hosted platforms: Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon). See [Brightdesk-Assets validation run 48053041434](https://github.com/conz20/Brightdesk-Assets/actions/runs/48053041434). That result applies to that exact commit only.
 
-The current PR head is `21f570307f312c6ab5e985416f20b3ac48f37da8`. It includes later signed-manifest and recovery hardening changes and **has not yet passed exact-head hosted verification**. The private Quality workflow skips draft PRs; that skipped run is not a test pass.
+The latest implementation PR head `03e68b2a700efa02a4095b11409727082b6fffc3` passed exact-head validation in [Brightdesk-Assets run 48054227879](https://github.com/conz20/Brightdesk-Assets/actions/runs/48054227879). **Ubuntu 24.04 — passed; Windows Server 2025 — passed; macOS 26 (Apple Silicon) — passed.** Each platform checked out the same pinned commit and completed the Node.js 26.14.0 runtime, syntax and automated-test verification on standard GitHub-hosted runners.
 
-The earlier successful run proves the checks completed for its exact commit only. It does not verify later commits or establish production readiness.
+These automated results do not qualify native filesystem and recovery behavior, power-loss or disk-full safety, production signing-key operations, a connected product inventory/lock adapter, official resource publication or product runtime integration.
 
 ## Ownership boundaries
 
@@ -74,12 +75,11 @@ Any implementation must:
 
 Do not describe the implementation as production-ready, publish resource payloads or integrate it into customer applications until the relevant evidence and approvals exist. Outstanding work includes:
 
-1. Exact-head verification of the current implementation on the approved Node.js 26.14.0 runtime.
-2. Windows, macOS and Linux qualification for filesystem links/reparse points, replacement races, permissions, cancellation, disk-full conditions, process termination and power-loss recovery.
-3. A durable, atomic and concurrency-safe inventory adapter and shared cross-process lock supplied by a consuming product.
-4. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery.
-5. Resource-owner approval of provenance, licences and redistribution terms.
-6. A low-risk product integration with offline, rollback and restart testing.
-7. Human security and release approval.
+1. Windows, macOS and Linux native filesystem/recovery qualification, including links/reparse points, replacement races, permissions, cancellation, disk-full conditions, process termination and power-loss recovery.
+2. A durable, atomic and concurrency-safe inventory adapter and shared cross-process lock supplied by a consuming product.
+3. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery.
+4. Resource-owner approval of provenance, licences and redistribution terms.
+5. A low-risk product integration with offline, rollback and restart testing.
+6. Human security and release approval.
 
 No production signing key, live resource endpoint, official speech-model catalogue or real production resource payload is included in the current foundation.
