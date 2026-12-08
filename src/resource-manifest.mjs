@@ -49,6 +49,7 @@ export function validateResource(resource, options = {}) {
       resourcePath.includes('\\') ||
       resourcePath.includes('\0') ||
       isAbsolute(resourcePath) ||
+      segments[0] === '.brightdesk-stage.json' ||
       segments.some(part =>
         part === '' ||
         part === '.' ||
