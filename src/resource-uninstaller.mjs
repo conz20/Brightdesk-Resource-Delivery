@@ -229,12 +229,21 @@ export async function uninstallResources(plan, options = {}) {
   const consumerId = validateConsumerId(plan.consumerId);
   const {
     root,
+    getCurrentInventory,
+    withInventoryLock,
     persistInventory,
     maxFileBytes = DEFAULT_MAX_FILE_BYTES,
     signal,
   } = options;
+
   if (typeof root !== 'string' || root.length === 0) {
     throw new TypeError('An application-owned managed resource root is required');
+  }
+  if (typeof getCurrentInventory !== 'function') {
+    throw new TypeError('A getCurrentInventory callback is required to prevent stale uninstall plans');
+  }
+  if (typeof withInventoryLock !== 'function') {
+    throw new TypeError('A cross-process withInventoryLock callback is required for safe shared-resource uninstall');
   }
   if (typeof persistInventory !== 'function') {
     throw new TypeError('A durable persistInventory callback is required');
@@ -242,69 +251,83 @@ export async function uninstallResources(plan, options = {}) {
   if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1) {
     throw new RangeError('Maximum managed file size must be a positive safe integer');
   }
-  if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
 
-  const inventory = validateInventory(plan.inventory, maxFileBytes);
-  if (fingerprint(inventory) !== plan.inventorySha256) {
+  const plannedInventory = validateInventory(plan.inventory, maxFileBytes);
+  if (fingerprint(plannedInventory) !== plan.inventorySha256) {
     throw new Error('Uninstall plan inventory changed after the dry-run review');
   }
-  const reviewedPlan = buildPlan(consumerId, inventory);
-  const rootInfo = await lstat(root);
-  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
-    throw new TypeError('Managed resource root must be a real directory, not a link');
-  }
-  const canonicalRoot = await realpath(root);
+  const reviewedPlan = buildPlan(consumerId, plannedInventory);
 
-  const removed = [];
-  const alreadyAbsent = [];
-  const preserved = [];
-  const conflicts = [];
-  const nextInventory = cloneJson(inventory);
-
-  for (const resource of reviewedPlan.releaseOnly) {
-    const stored = nextInventory.resources.find(item => item.id === resource.id);
-    stored.consumers = stored.consumers.filter(id => id !== consumerId);
-    preserved.push(resource.id);
-  }
-
-  for (const resource of reviewedPlan.retainByOwner) {
-    const stored = nextInventory.resources.find(item => item.id === resource.id);
-    stored.consumers = stored.consumers.filter(id => id !== consumerId);
-    preserved.push(resource.id);
-  }
-
-  for (const resource of reviewedPlan.delete) {
+  // A product-wide, cross-process lock must cover the inventory read, physical
+  // removal and inventory commit. This prevents another consumer claiming a
+  // shared resource after the dry-run but before deletion.
+  return withInventoryLock(async () => {
     if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
-    const inspection = await inspectManagedFile(canonicalRoot, resource, maxFileBytes);
-    if (inspection.status === 'conflict') {
-      conflicts.push({ id: resource.id, reason: inspection.reason });
-      continue;
+    const currentInventory = validateInventory(await getCurrentInventory(), maxFileBytes);
+    const currentFingerprint = fingerprint(currentInventory);
+    if (currentFingerprint !== plan.inventorySha256) {
+      throw new Error('Uninstall plan is stale; refresh the inventory and review a new plan');
     }
-    if (inspection.status === 'absent') {
-      alreadyAbsent.push(resource.id);
-      nextInventory.resources = nextInventory.resources.filter(item => item.id !== resource.id);
-      continue;
-    }
-    try {
-      await unlink(inspection.target);
-      removed.push(resource.id);
-      nextInventory.resources = nextInventory.resources.filter(item => item.id !== resource.id);
-    } catch {
-      conflicts.push({ id: resource.id, reason: 'deletion-failed' });
-    }
-  }
 
-  // Persist after file operations. If the process stops before persistence,
-  // a retry sees missing files as already absent and safely completes cleanup.
-  await persistInventory(cloneJson(nextInventory), {
-    expectedManifestSequence: inventory.manifestSequence,
-    expectedManifestSha256: inventory.manifestSha256,
-  });
-  return deepFreeze({
-    removed: removed.sort(),
-    alreadyAbsent: alreadyAbsent.sort(),
-    preserved: preserved.sort(),
-    conflicts: conflicts.sort((a, b) => a.id.localeCompare(b.id)),
-    inventory: nextInventory,
+    const rootInfo = await lstat(root);
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+      throw new TypeError('Managed resource root must be a real directory, not a link');
+    }
+    const canonicalRoot = await realpath(root);
+
+    const removed = [];
+    const alreadyAbsent = [];
+    const preserved = [];
+    const conflicts = [];
+    const nextInventory = cloneJson(currentInventory);
+
+    for (const resource of reviewedPlan.releaseOnly) {
+      const stored = nextInventory.resources.find(item => item.id === resource.id);
+      stored.consumers = stored.consumers.filter(id => id !== consumerId);
+      preserved.push(resource.id);
+    }
+
+    for (const resource of reviewedPlan.retainByOwner) {
+      const stored = nextInventory.resources.find(item => item.id === resource.id);
+      stored.consumers = stored.consumers.filter(id => id !== consumerId);
+      preserved.push(resource.id);
+    }
+
+    for (const resource of reviewedPlan.delete) {
+      if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
+      const inspection = await inspectManagedFile(canonicalRoot, resource, maxFileBytes);
+      if (inspection.status === 'conflict') {
+        conflicts.push({ id: resource.id, reason: inspection.reason });
+        continue;
+      }
+      if (inspection.status === 'absent') {
+        alreadyAbsent.push(resource.id);
+        nextInventory.resources = nextInventory.resources.filter(item => item.id !== resource.id);
+        continue;
+      }
+      try {
+        await unlink(inspection.target);
+        removed.push(resource.id);
+        nextInventory.resources = nextInventory.resources.filter(item => item.id !== resource.id);
+      } catch {
+        conflicts.push({ id: resource.id, reason: 'deletion-failed' });
+      }
+    }
+
+    // Persist while still holding the shared lock. The adapter must compare the
+    // full inventory fingerprint, not only the manifest sequence/digest.
+    await persistInventory(cloneJson(nextInventory), {
+      expectedManifestSequence: currentInventory.manifestSequence,
+      expectedManifestSha256: currentInventory.manifestSha256,
+      expectedInventorySha256: currentFingerprint,
+    });
+
+    return deepFreeze({
+      removed: removed.sort(),
+      alreadyAbsent: alreadyAbsent.sort(),
+      preserved: preserved.sort(),
+      conflicts: conflicts.sort((a, b) => a.id.localeCompare(b.id)),
+      inventory: nextInventory,
+    });
   });
 }
