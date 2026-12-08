@@ -672,6 +672,48 @@ test('rejects the legacy shared-update boolean instead of treating it as owner a
   }
 });
 
+
+test('checks all shared-update approvals before downloading any resource in the batch', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const oldShared = descriptor('z-shared-preflight', 'old bytes');
+  const inventory = {
+    schemaVersion: 1,
+    manifestSequence: 1,
+    manifestSha256: 'd'.repeat(64),
+    resources: [{
+      id: oldShared.id,
+      version: oldShared.version,
+      path: `.brightdesk-resource-store/versions/${hashSegment(oldShared.id)}/${hashSegment(oldShared.version)}/${oldShared.path}`,
+      logicalPath: oldShared.path,
+      size: oldShared.size,
+      sha256: oldShared.sha256,
+      consumers: ['brightdesk-pages', 'brightdesk-sheets'],
+      ownerApprovedRemoval: false,
+    }],
+  };
+  const newResource = descriptor('a-new-preflight', 'new bytes');
+  const updatedShared = descriptor(oldShared.id, 'updated bytes', { version: '2.0.0' });
+  let fetchCount = 0;
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(stateFromInventory(inventory), manifest([newResource, updatedShared], 2), {
+      allowedOrigins: [origin],
+      maxResourceBytes: 1024,
+    });
+    await assert.rejects(updateResources(plan, {
+      ...options(root, inventory, async () => { persisted = true; }, async () => {
+        fetchCount += 1;
+        return responseFor('new bytes');
+      }),
+      authorizeSharedUpdate: async () => false,
+    }), /owner.*approve|not approved/i);
+    assert.equal(fetchCount, 0);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('requires the resource owner to approve the exact shared update', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
   const old = descriptor('shared-owner-denied', 'old bytes');
@@ -792,26 +834,39 @@ test('does not mark a full manifest accepted when an update processes only a sel
   }
 });
 
-test('supports a deliberate partial update without advancing the accepted manifest sequence', async () => {
+test('supports a deliberate partial update without advancing the sequence and finishes it later', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
   const inventory = emptyInventory();
   const selected = descriptor('partial-without-advance', 'selected bytes');
   const omitted = descriptor('still-pending-resource', 'pending bytes');
+  const verified = manifest([selected, omitted], 1);
   let persisted;
   try {
-    const plan = planResourceUpdate(stateFromInventory(inventory), manifest([selected, omitted], 1), {
+    const firstPlan = planResourceUpdate(stateFromInventory(inventory), verified, {
       allowedOrigins: [origin],
       maxResourceBytes: 1024,
     });
-    const result = await updateResources(plan, {
-      ...options(root, inventory, async value => { persisted = value; }, async url => responseFor('selected bytes')),
+    const firstResult = await updateResources(firstPlan, {
+      ...options(root, inventory, async value => { persisted = value; }, async () => responseFor('selected bytes')),
       resourceIds: [selected.id],
       advanceManifestState: false,
     });
     assert.equal(persisted.manifestSequence, 0);
     assert.equal(persisted.resources.length, 1);
     assert.equal(persisted.resources[0].id, selected.id);
-    assert.deepEqual(result.installed.map(item => item.id), [selected.id]);
+    assert.deepEqual(firstResult.installed.map(item => item.id), [selected.id]);
+
+    const remainingPlan = planResourceUpdate(stateFromInventory(persisted), verified, {
+      allowedOrigins: [origin],
+      maxResourceBytes: 1024,
+    });
+    const secondResult = await updateResources(remainingPlan, {
+      ...options(root, persisted, async value => { persisted = value; }, async () => responseFor('pending bytes')),
+    });
+    assert.equal(persisted.manifestSequence, 1);
+    assert.deepEqual(persisted.resources.map(item => item.id), ['partial-without-advance', 'still-pending-resource']);
+    assert.deepEqual(secondResult.installed.map(item => item.id), [omitted.id]);
+    assert.deepEqual(secondResult.unchanged, [selected.id]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
