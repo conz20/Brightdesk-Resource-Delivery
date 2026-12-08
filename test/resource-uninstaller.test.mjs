@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { planResourceUninstall, uninstallResources } from '../src/resource-uninstaller.mjs';
 
 const bytes = Buffer.from('Brightdesk managed resource');
-const managedPath = `.brightdesk-resource-store/versions/${'a'.repeat(64)}/${'b'.repeat(64)}/resources/dictionary.bin`;
+const hashSegment = value => createHash('sha256').update(value, 'utf8').digest('hex');
+const managedPath = `.brightdesk-resource-store/versions/${hashSegment('dictionary-en-AU')}/${hashSegment('1.0.0')}/resources/dictionary.bin`;
 const sha256 = createHash('sha256').update(bytes).digest('hex');
 const record = (overrides = {}) => ({
   id: 'dictionary-en-AU',
