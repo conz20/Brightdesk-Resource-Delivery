@@ -342,7 +342,6 @@ async function applyResourceBatch(resources, currentInventory, options) {
     consumerId,
     allowedOrigins,
     maxResourceBytes,
-    ownerApprovedRemoval = false,
     allowSharedUpdate = false,
   } = options;
   const canonicalRoot = await prepareStore(root);
@@ -393,7 +392,8 @@ async function applyResourceBatch(resources, currentInventory, options) {
       size: resource.size,
       sha256: resource.sha256.toLowerCase(),
       consumers,
-      ownerApprovedRemoval: ownerApprovedRemoval || previous?.ownerApprovedRemoval === true,
+      // Only owner-controlled trusted inventory state can carry this approval.
+      ownerApprovedRemoval: previous?.ownerApprovedRemoval === true,
     };
     const existingIndex = nextInventory.resources.findIndex(item => normalizeResourceId(item.id) === normalizeResourceId(resource.id));
     if (existingIndex >= 0) nextInventory.resources[existingIndex] = nextRecord;
