@@ -1,62 +1,85 @@
 # Brightdesk Resource Delivery
 
-Shared resource-download and installation infrastructure for the Brightdesk ecosystem.
+Shared infrastructure for securely downloading, verifying, installing, updating and removing approved Brightdesk resource payloads.
 
-> **Reviewed: 2 December 2026. Status: repository foundation only — not production-ready.** The current `main` branch contains this initial README. No downloader or installer implementation, published resource, production signing key, customer-product integration or completed verification has been established by this repository yet.
+> **Reviewed: 8 December 2026. Main branch status: documentation and specifications.** The resource-delivery runtime implementation is being developed in [draft PR #1](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/1). That implementation has not been merged into `main`, is not production-approved and must not be treated as a released or integrated library.
 
 ## Purpose
 
-Brightdesk-Resource-Delivery is intended to provide shared, secure handling for approved Brightdesk resources, including:
+Brightdesk-Resource-Delivery is private shared engineering infrastructure, not a customer product or an eleventh application. It is intended to manage approved, non-customer-content resource payloads used by Brightdesk products and supporting components.
 
-- Official Brightdesk product updates.
-- Approved Brightdesk language resources, such as verified spelling dictionaries and translation catalogues.
+The repository must remain local-first and privacy-preserving. Customer products must continue to work offline with resources already installed. Network access is limited to official Brightdesk-controlled update and language-resource locations.
 
-It is supporting engineering infrastructure, not a customer product and not an eleventh application. It must not become a customer-facing cloud service, customer file-storage system, account service or collaboration platform.
+## Repository status
+
+### Present on `main`
+
+- The repository purpose, ownership boundaries and privacy requirements.
+- The shared Brightdesk engineering procedures under `.github/skills/`.
+- The speech-model resource-delivery specification: [Speech-model resource delivery](docs/SPEECH-MODEL-RESOURCE-DELIVERY.md).
+
+The speech-model document is a contract only. It does not mean a downloader, production signing keys, model catalogue, published model packs or product integration are available.
+
+### Implementation in draft PR #1
+
+The open [secure resource-delivery foundation PR](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/1) currently contains the proposed zero-dependency Node.js implementation and its tests. Its scope includes:
+
+- Signed-manifest verification using Ed25519, with key identity, expiry, rollback and duplicate JSON-key checks.
+- Approved HTTPS-origin enforcement and bounded downloads with cancellation, exact byte-size and SHA-256 verification.
+- Safe resource descriptors and portable paths.
+- Deterministic install, update, unchanged and removal-candidate planning.
+- Single-resource installation and batch updates using immutable versioned storage, a shared cross-product lock and a consumer-owned inventory persistence contract.
+- Ownership-aware uninstall planning and deletion, plus canonical inventory fingerprints.
+- Conservative recovery of old staging folders with valid installer markers. Unknown entries and unreferenced immutable version folders are retained.
+- **118 automated test declarations across 14 Node.js test files.**
+
+These are capabilities present in the proposed PR branch, not in `main`. The consuming product still has to provide a durable, atomic, concurrency-safe inventory adapter and shared cross-process lock.
+
+## Verification status
+
+The earlier feature-branch commit `d7be68d4d7740a8039073e3327dd08789ea2e80a` passed the exact `npm run verify` command with Node.js 26.14.0 on all three GitHub-hosted platforms: Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon). See [Brightdesk-Assets validation run 48051157295](https://github.com/conz20/Brightdesk-Assets/actions/runs/48051157295).
+
+The current PR head is `a4b29f34e1ab12b0a94805205f8fed442f156498`. It includes later signed-manifest and recovery hardening changes and **has not yet passed exact-head hosted verification**. The private Quality workflow skips draft PRs; that skipped run is not a test pass.
+
+The earlier successful run proves the checks completed for its exact commit only. It does not verify later commits or establish production readiness.
 
 ## Ownership boundaries
 
-- **Brightdesk-Resource-Delivery:** shared resource retrieval, integrity checks, safe local installation and update-handling contracts.
-- **Brightdesk-Localization:** language-resource catalogue, locale metadata, dictionary and translation assets, provenance and language-specific release evidence.
-- **Brightdesk-Release-Tools:** read-only release-manifest and artifact-integrity auditing. This repository must not replace that audit authority or silently become a release publisher.
-- **Brightdesk-Suite and the ten product repositories:** own their product update and installation behaviour. A shared library is not integrated merely because it exists in this repository.
+- **Brightdesk-Resource-Delivery:** shared resource transport, manifest verification, integrity checks, local installation/update and ownership-checked resource cleanup.
+- **Brightdesk-Suite and the ten product repositories:** application installers, application updaters, uninstallers, release experience, channels, version policy and platform packaging.
+- **Brightdesk-Localization:** language catalogues, locale metadata, dictionaries, translations, provenance and licensing.
+- **Brightdesk-Fonts:** font catalogue, font binaries, provenance and licensing.
+- **Brightdesk-Voice:** speech capability, model selection and model-pack admission. Resource Delivery transports only approved model payloads.
+- **Brightdesk-Release-Tools:** release-artifact and release-manifest auditing.
+- **Brightdesk-Engine:** local/offline functionality; it does not gain a network client through this repository.
+- **Brightdesk-Services:** optional infrastructure and never a required customer runtime dependency.
 
-The fixed customer product lineup is exactly Pages, Sheets, Decks, Notes, Database, Forms, Lists, Planner, To Do and Workspace. Brightdesk-AI, this repository and other supporting repositories remain engineering infrastructure, not customer products.
+The customer product lineup remains exactly Pages, Sheets, Decks, Notes, Database, Forms, Lists, Planner, To Do and Workspace. This repository is supporting infrastructure only.
 
-## Required safety and privacy rules
+## Security and privacy requirements
 
-Any future implementation must:
+Any implementation must:
 
-- Retrieve customer-facing resources only from official Brightdesk-controlled update and language-resource locations.
-- Verify the approved manifest, resource identity, version, size, cryptographic integrity and required signature before a resource can be activated.
-- Reject unexpected sources, malformed metadata, unsafe paths, symbolic-link escapes, oversized downloads and mismatched hashes.
-- Install updates safely and atomically, preserving the last known-good local resource if a download, verification or installation fails.
-- Keep already installed resources available offline. Internet access must not be required to use an installed product or an already installed language resource.
-- Never download dictionaries directly from third-party dictionary hosts at customer runtime.
+- Accept resources only from approved Brightdesk-controlled HTTPS origins.
+- Verify the signed manifest, resource identity, version, size, cryptographic digest and required signature before activation.
+- Reject unsafe paths, unexpected sources, malformed metadata, symbolic-link escapes, oversized downloads and mismatched hashes.
+- Install atomically and preserve the last known-good resource if download, verification or installation fails.
+- Retain already installed resources for offline use.
+- Never download dictionaries from third-party hosts at customer runtime.
 - Never upload customer documents, typed text, selections, application content or personal data.
 - Add no customer accounts, sign-in, cloud sync, telemetry, analytics, advertising, crash reporting or remote AI.
-- Avoid introducing a runtime dependency unless the owning product explicitly adopts and verifies it.
+- Avoid introducing a mandatory runtime dependency unless the owning product explicitly adopts and verifies it.
 
-These are requirements for future work, not a description of implemented or production-ready functionality.
+## Remaining production gates
 
-## Speech-recognition model resources
+Do not describe the implementation as production-ready, publish resource payloads or integrate it into customer applications until the relevant evidence and approvals exist. Outstanding work includes:
 
-The proposed local speech-model delivery contract is documented in [Speech-model resource delivery](docs/SPEECH-MODEL-RESOURCE-DELIVERY.md). It keeps the Brightdesk-Voice capability manifest separate from the Brightdesk-controlled download catalogue, and defines first-run locale matching, signed delivery, shared installation, cancellation, rollback and Windows/macOS/Linux acceptance. This is a specification only; no downloader, signing keys or published model resources exist yet.
+1. Exact-head verification of the current implementation on the approved Node.js 26.14.0 runtime.
+2. Windows, macOS and Linux qualification for filesystem links/reparse points, replacement races, permissions, cancellation, disk-full conditions, process termination and power-loss recovery.
+3. A durable, atomic and concurrency-safe inventory adapter and shared cross-process lock supplied by a consuming product.
+4. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery.
+5. Resource-owner approval of provenance, licences and redistribution terms.
+6. A low-risk product integration with offline, rollback and restart testing.
+7. Human security and release approval.
 
-## Current status and acceptance gates
-
-The current repository is a README-only starting point. Before this project can be described as implemented, it needs:
-
-1. A documented resource and manifest contract with clear ownership and versioning.
-2. A downloader restricted to approved Brightdesk-controlled endpoints.
-3. Signature, size and SHA-256 verification with safe failure handling.
-4. Safe local installation, atomic activation, rollback and offline-use tests.
-5. Focused automated tests and exact-head CI on the approved toolchains.
-6. Explicit integration and acceptance evidence from each product or shared component that adopts it.
-7. A release and security review before any production resource is distributed.
-
-Do not claim that resources are downloadable, installed, signed, published or integrated until the relevant implementation and evidence exist.
-
-## Development boundaries
-
-Keep the implementation local-first, dependency-conscious and compatible with the existing Brightdesk toolchain. Do not add paid hosting, paid services, paid runners or third-party runtime resource providers. Preserve the separate responsibilities of Brightdesk-Localization and Brightdesk-Release-Tools.
-
+No production signing key, live resource endpoint, official speech-model catalogue or real production resource payload is included in the current foundation.
