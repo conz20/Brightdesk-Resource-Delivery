@@ -344,9 +344,12 @@ async function applyResourceBatch(resources, currentInventory, options) {
     maxResourceBytes,
   } = options;
   const canonicalRoot = await prepareStore(root);
-  const stagedResults = [];
   const byId = new Map(currentInventory.resources.map(item => [normalizeResourceId(item.id), item]));
+  const preparedResources = [];
 
+  // Validate every descriptor and obtain every required owner approval before
+  // starting network or filesystem staging. A later denial must not leave
+  // earlier resources promoted into unreferenced version directories.
   for (const resource of resources) {
     const validated = validateResource(resource, {
       allowedOrigins,
@@ -380,7 +383,12 @@ async function applyResourceBatch(resources, currentInventory, options) {
         throw new Error(`The resource owner did not approve updating shared resource ${validated.id}`);
       }
     }
-    const managedPath = await stageAndPromote(validated, {
+    preparedResources.push({ resource: validated, previous });
+  }
+
+  const stagedResults = [];
+  for (const prepared of preparedResources) {
+    const managedPath = await stageAndPromote(prepared.resource, {
       root: canonicalRoot,
       allowedOrigins,
       maxBytes: maxResourceBytes,
@@ -388,7 +396,7 @@ async function applyResourceBatch(resources, currentInventory, options) {
       signal: options.signal,
       onProgress: options.onProgress,
     });
-    stagedResults.push({ resource: validated, managedPath, previous });
+    stagedResults.push({ ...prepared, managedPath });
   }
 
   const nextInventory = cloneJson(currentInventory);
