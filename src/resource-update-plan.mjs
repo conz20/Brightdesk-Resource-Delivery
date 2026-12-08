@@ -56,6 +56,10 @@ function validateState(state, maxBytes) {
       (typeof state.manifestSha256 !== 'string' || !SHA256_PATTERN.test(state.manifestSha256))) {
     throw new TypeError('Current manifest SHA-256 must be a 64-character hexadecimal digest');
   }
+  if (state.inventorySha256 !== undefined &&
+      (typeof state.inventorySha256 !== 'string' || !SHA256_PATTERN.test(state.inventorySha256))) {
+    throw new TypeError('Current inventory SHA-256 must be a 64-character hexadecimal digest');
+  }
   if (!Array.isArray(state.resources)) throw new TypeError('Current resources must be an array');
 
   const ids = new Set();
@@ -174,6 +178,7 @@ export function planResourceUpdate(currentState, verifiedManifest, options = {})
     schemaVersion: 1,
     currentSequence: current.sequence,
     currentManifestSha256: current.manifestSha256,
+    currentInventorySha256: currentState.inventorySha256 ?? null,
     sequence: verifiedManifest.sequence,
     manifestSha256: verifiedManifest.manifestSha256.toLowerCase(),
     expiresAt: verifiedManifest.manifest.expiresAt,
