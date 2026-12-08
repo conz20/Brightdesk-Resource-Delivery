@@ -4,6 +4,7 @@ import { isVerifiedManifest } from './signed-manifest.mjs';
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
 const DEFAULT_MAX_RESOURCE_BYTES = 50 * 1024 * 1024;
+const RESOURCE_UPDATE_PLANS = new WeakSet();
 
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -73,6 +74,10 @@ function validateState(state, maxBytes) {
  * Missing manifest entries are returned as removal candidates only; this
  * planner never deletes resources or changes the supplied state.
  */
+export function isResourceUpdatePlan(value) {
+  return Boolean(value && typeof value === 'object' && RESOURCE_UPDATE_PLANS.has(value));
+}
+
 export function planResourceUpdate(currentState, verifiedManifest, options = {}) {
   const {
     allowedOrigins,
@@ -156,7 +161,7 @@ export function planResourceUpdate(currentState, verifiedManifest, options = {})
   unchanged.sort(sortById);
   removalCandidates.sort(sortById);
 
-  return deepFreeze({
+  const plan = deepFreeze({
     schemaVersion: 1,
     currentSequence: current.sequence,
     currentManifestSha256: current.manifestSha256,
@@ -170,4 +175,6 @@ export function planResourceUpdate(currentState, verifiedManifest, options = {})
     // Deletion is intentionally never automatic during update planning.
     remove: [],
   });
+  RESOURCE_UPDATE_PLANS.add(plan);
+  return plan;
 }
