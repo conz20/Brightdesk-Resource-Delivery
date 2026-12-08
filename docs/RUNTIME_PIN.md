@@ -1,12 +1,15 @@
 # Node.js runtime pin
 
-This repository uses **Node.js 24.22.3**.
+This repository uses **Node.js 26.14.0 LTS**.
 
-The earlier 24.22.2 pin was superseded by the official 24.22.3 LTS security release on 11 November 2026. The Node.js project lists multiple High-severity HTTP/2 and TLS fixes in that release. Keeping this repository on 24.22.2 would knowingly retain those runtime vulnerabilities.
+The Brightdesk portfolio baseline is Node.js 26.14.0 LTS. The official Node.js release was published on **30 November 2026** under the Lithium LTS line. It is the current Brightdesk-approved runtime baseline for this repository.
 
-- Official release: https://nodejs.org/en/blog/release/v24.22.3
-- Official security announcement: https://nodejs.org/en/blog/vulnerability/november-2026-security-releases
+- Official release notes: https://nodejs.org/en/blog/release/v26.14.0
+- Official release archive: https://nodejs.org/en/download/archive/v26.14.0
+- Official download page: https://nodejs.org/en/download/
 
-The package engine, strict verification command, and GitHub Actions workflow all require the exact 24.22.3 patch. Do not silently fall back to Node 22 or an older Node 24 patch.
+The package `engines`, strict verification command, regression test and GitHub Actions workflow all require the exact **26.14.0** patch. Do not silently fall back to Node 24, Node 22 or a different Node 26 patch.
 
-This change applies to Resource Delivery. Other Brightdesk repositories that still pin 24.22.2 need a coordinated portfolio-level runtime update and their own exact-head verification; this repository does not silently edit other repositories.
+Node 26 introduces runtime changes from the previous Node 24 pin. This repository must pass the complete suite on exact Node.js 26.14.0 before the upgrade is considered verified. If an approved GitHub-hosted runner is unavailable, keep the check marked pending; do not claim compatibility based only on source inspection.
+
+This change applies to Resource Delivery. Other Brightdesk repositories must align with the portfolio baseline through their own feature branches and exact-head verification; this repository does not silently edit other repositories.
