@@ -4,7 +4,7 @@ import { validateResource } from './resource-manifest.mjs';
 
 const MAX_KEY_ID_LENGTH = 128;
 const MANIFEST_FIELDS = ['schemaVersion', 'keyId', 'sequence', 'issuedAt', 'expiresAt', 'resources'];
-const VERIFIED_MANIFESTS = new WeakSet();
+const VERIFIED_MANIFESTS = new WeakMap();
 
 function positiveSafeInteger(value, label) {
   if (!Number.isSafeInteger(value) || value < 1) {
@@ -42,7 +42,8 @@ function deepFreeze(value) {
  * Key distribution and rotation remain the caller's trust responsibility.
  */
 export function isVerifiedManifest(value) {
-  return Boolean(value && typeof value === 'object' && VERIFIED_MANIFESTS.has(value));
+  const expiresAt = value && typeof value === 'object' ? VERIFIED_MANIFESTS.get(value) : undefined;
+  return Number.isSafeInteger(expiresAt) && Date.now() < expiresAt;
 }
 
 export function verifySignedManifest(input = {}) {
@@ -184,6 +185,6 @@ export function verifySignedManifest(input = {}) {
     manifestSha256,
     manifest: deepFreeze(manifest),
   });
-  VERIFIED_MANIFESTS.add(verified);
+  VERIFIED_MANIFESTS.set(verified, expiresAt);
   return verified;
 }
