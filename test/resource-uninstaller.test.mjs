@@ -7,11 +7,13 @@ import { join } from 'node:path';
 import { planResourceUninstall, uninstallResources } from '../src/resource-uninstaller.mjs';
 
 const bytes = Buffer.from('Brightdesk managed resource');
+const managedPath = `.brightdesk-resource-store/versions/${'a'.repeat(64)}/${'b'.repeat(64)}/resources/dictionary.bin`;
 const sha256 = createHash('sha256').update(bytes).digest('hex');
 const record = (overrides = {}) => ({
   id: 'dictionary-en-AU',
   version: '1.0.0',
-  path: 'resources/dictionary.bin',
+  path: managedPath,
+  logicalPath: 'resources/dictionary.bin',
   size: bytes.length,
   sha256,
   consumers: ['brightdesk-pages'],
@@ -25,7 +27,7 @@ let persisted;
 test('creates an exact dry-run plan without changing files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
   try {
-    await mkdir(join(root, 'resources'));
+    await mkdir(join(root, record().path, '..'), { recursive: true });
     await writeFile(join(root, record().path), bytes);
     const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
     assert.deepEqual(plan.delete.map(item => item.id), ['dictionary-en-AU']);
@@ -40,7 +42,7 @@ test('preserves a shared resource and releases only the requesting consumer clai
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
   persisted = undefined;
   try {
-    await mkdir(join(root, 'resources'));
+    await mkdir(join(root, record().path, '..'), { recursive: true });
     await writeFile(join(root, record().path), bytes);
     const starting = inventory(record({ consumers: ['brightdesk-pages', 'brightdesk-sheets'] }));
     const plan = planResourceUninstall('brightdesk-pages', starting);
@@ -60,7 +62,7 @@ test('deletes only an unchanged, owned file and persists the resulting inventory
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
   persisted = undefined;
   try {
-    await mkdir(join(root, 'resources'));
+    await mkdir(join(root, record().path, '..'), { recursive: true });
     await writeFile(join(root, record().path), bytes);
     const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
     const result = await uninstallResources(plan, { root, persistInventory: persist });
@@ -77,7 +79,7 @@ test('keeps modified files and reports an integrity conflict', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
   persisted = undefined;
   try {
-    await mkdir(join(root, 'resources'));
+    await mkdir(join(root, record().path, '..'), { recursive: true });
     await writeFile(join(root, record().path), Buffer.from('user changed this'));
     const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
     const result = await uninstallResources(plan, { root, persistInventory: persist });
@@ -102,13 +104,14 @@ test('refuses to follow a symlinked directory during removal', async () => {
   const outside = await mkdtemp(join(tmpdir(), 'brightdesk-outside-'));
   persisted = undefined;
   try {
-    await writeFile(join(outside, 'dictionary.bin'), bytes);
-    await symlink(outside, join(root, 'resources'), 'dir');
+    await mkdir(join(outside, ...record().path.split('/').slice(1, -1)), { recursive: true });
+    await writeFile(join(outside, ...record().path.split('/').slice(1)), bytes);
+    await symlink(outside, join(root, '.brightdesk-resource-store'), 'dir');
     const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
     const result = await uninstallResources(plan, { root, persistInventory: persist });
     assert.deepEqual(result.removed, []);
     assert.equal(result.conflicts[0].reason, 'unsafe-path');
-    assert.deepEqual(await readFile(join(outside, 'dictionary.bin')), bytes);
+    assert.deepEqual(await readFile(join(outside, ...record().path.split('/').slice(1))), bytes);
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
