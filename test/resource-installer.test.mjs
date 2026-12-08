@@ -446,3 +446,65 @@ test('matches composed and decomposed Unicode resource IDs consistently with the
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('rejects a stale full-inventory snapshot before starting any downloads', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const plannedInventory = emptyInventory();
+  const currentInventory = {
+    ...emptyInventory(),
+    resources: [{
+      id: 'other-product-resource',
+      version: '1.0.0',
+      path: `.brightdesk-resource-store/versions/${hashSegment('other-product-resource')}/${hashSegment('1.0.0')}/packs/other.bin`,
+      logicalPath: 'packs/other.bin',
+      size: 4,
+      sha256: 'a'.repeat(64),
+      consumers: ['brightdesk-sheets'],
+      ownerApprovedRemoval: false,
+    }],
+  };
+  const resource = descriptor('new-resource', 'new bytes');
+  let fetched = false;
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(
+      stateFromInventory(plannedInventory),
+      manifest([resource], 1),
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    await assert.rejects(updateResources(plan, {
+      ...options(root, plannedInventory, async () => { persisted = true; }, async () => {
+        fetched = true;
+        return responseFor('new bytes');
+      }),
+      getCurrentInventory: async () => currentInventory,
+    }), /stale|full inventory/i);
+    assert.equal(fetched, false);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('requires a cross-product lock and a fresh inventory reader for updates', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const inventory = emptyInventory();
+  const resource = descriptor('lock-check', 'bytes');
+  try {
+    const plan = planResourceUpdate(
+      stateFromInventory(inventory),
+      manifest([resource], 1),
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    await assert.rejects(updateResources(plan, {
+      ...options(root, inventory, async () => {}, async () => responseFor('bytes')),
+      withResourceStoreLock: undefined,
+    }), /withResourceStoreLock/i);
+    await assert.rejects(updateResources(plan, {
+      ...options(root, inventory, async () => {}, async () => responseFor('bytes')),
+      getCurrentInventory: undefined,
+    }), /getCurrentInventory/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
