@@ -342,7 +342,6 @@ async function applyResourceBatch(resources, currentInventory, options) {
     consumerId,
     allowedOrigins,
     maxResourceBytes,
-    allowSharedUpdate = false,
   } = options;
   const canonicalRoot = await prepareStore(root);
   const stagedResults = [];
@@ -366,8 +365,20 @@ async function applyResourceBatch(resources, currentInventory, options) {
       previous.size !== validated.size ||
       previous.sha256.toLowerCase() !== validated.sha256.toLowerCase()
     );
-    if (changesExistingPayload && previous.consumers.some(id => id !== consumerId) && !allowSharedUpdate) {
-      throw new Error(`Updating shared resource ${validated.id} requires allowSharedUpdate approval`);
+    const affectedConsumers = previous?.consumers.filter(id => id !== consumerId) ?? [];
+    if (changesExistingPayload && affectedConsumers.length > 0) {
+      if (typeof options.authorizeSharedUpdate !== 'function') {
+        throw new TypeError('Updating a shared resource requires an authorizeSharedUpdate owner-approval callback');
+      }
+      const approved = await options.authorizeSharedUpdate({
+        resource: cloneJson(validated),
+        previousRecord: cloneJson(previous),
+        requestingConsumerId: consumerId,
+        affectedConsumers: [...affectedConsumers].sort(),
+      });
+      if (approved !== true) {
+        throw new Error(`The resource owner did not approve updating shared resource ${validated.id}`);
+      }
     }
     const managedPath = await stageAndPromote(validated, {
       root: canonicalRoot,
@@ -393,7 +404,7 @@ async function applyResourceBatch(resources, currentInventory, options) {
       sha256: resource.sha256.toLowerCase(),
       consumers,
       // Only owner-controlled trusted inventory state can carry this approval.
-      ownerApprovedRemoval: previous?.ownerApprovedRemoval === true,
+      ownerApprovedRemoval: previous?.version === resource.version && previous.ownerApprovedRemoval === true,
     };
     const existingIndex = nextInventory.resources.findIndex(item => normalizeResourceId(item.id) === normalizeResourceId(resource.id));
     if (existingIndex >= 0) nextInventory.resources[existingIndex] = nextRecord;
@@ -477,6 +488,12 @@ async function updateResourcesLocked(plan, options = {}) {
   if (!Array.isArray(allowedOrigins) || allowedOrigins.length === 0) throw new TypeError('An explicit approved-origin list is required');
   if (!Number.isSafeInteger(maxResourceBytes) || maxResourceBytes < 1) throw new RangeError('Maximum resource size must be a positive safe integer');
   const currentInventory = validateInventory(inventory ?? { schemaVersion: 1, resources: [] }, maxResourceBytes);
+  if (options.allowSharedUpdate !== undefined) {
+    throw new TypeError('allowSharedUpdate is not supported; use the resource-owner authorizeSharedUpdate callback');
+  }
+  if (typeof advanceManifestState !== 'boolean') {
+    throw new TypeError('advanceManifestState must be a boolean');
+  }
   if (options.signal?.aborted) throw options.signal.reason ?? new Error('Resource update aborted');
   if (plan.currentSequence !== currentInventory.manifestSequence ||
       (plan.currentManifestSha256 ?? null) !== currentInventory.manifestSha256 ||
@@ -519,6 +536,10 @@ async function updateResourcesLocked(plan, options = {}) {
     const selectedCount = plannedInstall.length + plannedUpdate.length + plannedUnchanged.length;
     if (selectedCount !== selectedIds.size) {
       throw new Error('resourceIds contains an identifier that is not in the verified update plan');
+    }
+    const completePlanCount = plan.install.length + plan.update.length + plan.unchanged.length;
+    if (advanceManifestState && selectedCount !== completePlanCount) {
+      throw new Error('A partial resource update cannot advance the accepted manifest sequence; set advanceManifestState to false');
     }
   }
 
