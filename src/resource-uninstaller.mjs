@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, lstat, realpath, unlink } from 'node:fs/promises';
 import { resolveResourcePath, validateResource } from './resource-manifest.mjs';
+import { fingerprintResourceInventory } from './resource-inventory-fingerprint.mjs';
 
 const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
 const DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -117,10 +118,6 @@ function validateInventory(inventory, maxFileBytes) {
   return { schemaVersion: 1, manifestSequence, manifestSha256, resources };
 }
 
-function fingerprint(value) {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
-
 function buildPlan(consumerId, validatedInventory) {
   const delete = [];
   const releaseOnly = [];
@@ -143,7 +140,7 @@ function buildPlan(consumerId, validatedInventory) {
     schemaVersion: 1,
     consumerId,
     inventory: cloneJson(validatedInventory),
-    inventorySha256: fingerprint(validatedInventory),
+    inventorySha256: fingerprintResourceInventory(validatedInventory),
     delete,
     releaseOnly,
     retainByOwner,
@@ -253,7 +250,7 @@ export async function uninstallResources(plan, options = {}) {
   }
 
   const plannedInventory = validateInventory(plan.inventory, maxFileBytes);
-  if (fingerprint(plannedInventory) !== plan.inventorySha256) {
+  if (fingerprintResourceInventory(plannedInventory) !== plan.inventorySha256) {
     throw new Error('Uninstall plan inventory changed after the dry-run review');
   }
   const reviewedPlan = buildPlan(consumerId, plannedInventory);
@@ -264,7 +261,7 @@ export async function uninstallResources(plan, options = {}) {
   return withInventoryLock(async () => {
     if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
     const currentInventory = validateInventory(await getCurrentInventory(), maxFileBytes);
-    const currentFingerprint = fingerprint(currentInventory);
+    const currentFingerprint = fingerprintResourceInventory(currentInventory);
     if (currentFingerprint !== plan.inventorySha256) {
       throw new Error('Uninstall plan is stale; refresh the inventory and review a new plan');
     }
