@@ -365,7 +365,8 @@ test('does not follow a symbolic link at the final managed file path', async () 
 
 test('recovers safely when inventory persistence fails after an approved file deletion', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
-  const starting = inventory(record());
+  let current = inventory(record());
+  const starting = current;
   const plan = planResourceUninstall('brightdesk-pages', starting);
   persisted = undefined;
   try {
@@ -382,10 +383,13 @@ test('recovers safely when inventory persistence fails after an approved file de
 
     const retry = await uninstallResources(plan, {
       root,
-      getCurrentInventory: async () => starting,
+      getCurrentInventory: async () => current,
       withResourceStoreLock: async operation => operation(),
       authorizeResourceRemoval: async () => true,
-      persistInventory: persist,
+      persistInventory: async (next, expected) => {
+        await persist(next, expected);
+        current = next;
+      },
     });
     assert.deepEqual(retry.removed, []);
     assert.deepEqual(retry.alreadyAbsent, ['dictionary-en-AU']);
