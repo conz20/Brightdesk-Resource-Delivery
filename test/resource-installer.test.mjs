@@ -390,3 +390,45 @@ test('uses normalized resource IDs for immutable version directory identity', as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('matches composed and decomposed Unicode resource IDs consistently with the planner', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const composed = descriptor('caf\u00e9-pack', 'unicode resource bytes');
+  const decomposedId = 'cafe\u0301-pack';
+  const verified = manifest([composed], 1);
+  const storedPath = `.brightdesk-resource-store/versions/${hashSegment(composed.id.normalize('NFC').toLowerCase())}/${hashSegment(composed.version.normalize('NFC'))}/${composed.path}`;
+  const inventory = {
+    schemaVersion: 1,
+    manifestSequence: 1,
+    manifestSha256: verified.manifestSha256,
+    resources: [{
+      id: decomposedId,
+      version: composed.version,
+      path: storedPath,
+      logicalPath: composed.path,
+      size: composed.size,
+      sha256: composed.sha256,
+      consumers: ['brightdesk-pages'],
+      ownerApprovedRemoval: false,
+    }],
+  };
+  let persisted;
+  try {
+    await mkdir(join(root, storedPath, '..'), { recursive: true });
+    await writeFile(join(root, storedPath), Buffer.from('unicode resource bytes'));
+    const plan = planResourceUpdate(
+      { sequence: 1, manifestSha256: verified.manifestSha256, resources: [composed] },
+      verified,
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    assert.deepEqual(plan.unchanged.map(item => item.id), [composed.id]);
+    const result = await updateResources(plan, {
+      ...options(root, inventory, async value => { persisted = value; }, async () => responseFor('unused')),
+    });
+    assert.deepEqual(result.unchanged, [composed.id]);
+    assert.equal(persisted.resources.length, 1);
+    assert.equal(persisted.resources[0].id, decomposedId);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
