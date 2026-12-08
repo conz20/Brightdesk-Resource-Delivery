@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -164,3 +164,75 @@ test('does not replace a directory at the final install target', async () => {
   }
 });
 
+
+
+test('requires a complete HTTP 200 response rather than accepting partial content', async () => {
+  const destination = await mkdtemp(join(tmpdir(), 'brightdesk-resource-'));
+  try {
+    await assert.rejects(downloadResource(descriptor(), options(destination, {
+      fetchImpl: async () => new Response(payload, { status: 206 }),
+    })), /HTTP 206.*200/i);
+    await assert.rejects(readFile(join(destination, 'packs/example.bin')));
+  } finally {
+    await rm(destination, { recursive: true, force: true });
+  }
+});
+
+test('requests identity encoding and rejects encoded response bodies', async () => {
+  const destination = await mkdtemp(join(tmpdir(), 'brightdesk-resource-'));
+  let requestHeaders;
+  try {
+    await assert.rejects(downloadResource(descriptor(), options(destination, {
+      fetchImpl: async (_url, init) => {
+        requestHeaders = init.headers;
+        return new Response(payload, {
+          status: 200,
+          headers: { 'content-encoding': 'gzip' },
+        });
+      },
+    })), /content-encoding|encoded response/i);
+    assert.equal(requestHeaders['Accept-Encoding'], 'identity');
+    await assert.rejects(readFile(join(destination, 'packs/example.bin')));
+  } finally {
+    await rm(destination, { recursive: true, force: true });
+  }
+});
+
+test('does not overwrite an existing regular file', async () => {
+  const destination = await mkdtemp(join(tmpdir(), 'brightdesk-resource-'));
+  const target = join(destination, 'packs/example.bin');
+  const original = Buffer.from('keep the existing file');
+  let fetched = false;
+  try {
+    await mkdir(join(destination, 'packs'), { recursive: true });
+    await writeFile(target, original);
+    await assert.rejects(downloadResource(descriptor(), options(destination, {
+      fetchImpl: async () => {
+        fetched = true;
+        return new Response(payload, { status: 200 });
+      },
+    })), /already exists|refus.*replace/i);
+    assert.equal(fetched, false);
+    assert.deepEqual(await readFile(target), original);
+  } finally {
+    await rm(destination, { recursive: true, force: true });
+  }
+});
+
+test('does not overwrite a file created at the destination while the download is in progress', async () => {
+  const destination = await mkdtemp(join(tmpdir(), 'brightdesk-resource-'));
+  const target = join(destination, 'packs/example.bin');
+  const original = Buffer.from('concurrent destination file');
+  try {
+    await assert.rejects(downloadResource(descriptor(), options(destination, {
+      fetchImpl: async () => {
+        await mkdir(join(destination, 'packs'), { recursive: true });
+        await writeFile(target, original);
+        return new Response(payload, { status: 200 });
+      },
+    })), /already exists|EEXIST|refus.*replace/i);
+    assert.deepEqual(await readFile(target), original);
+  } finally {
+    await rm(destination, { recursive: true, force: true });
+  }
+});
