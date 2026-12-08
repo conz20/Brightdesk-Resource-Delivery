@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installResource, updateResources } from '../src/resource-installer.mjs';
 import { planResourceUpdate } from '../src/resource-update-plan.mjs';
+import { makeVerifiedManifest } from './helpers/verified-manifest.mjs';
 
 const origin = 'https://resources.brightdesk.example';
 const bytesFor = (text) => Buffer.from(text);
@@ -21,11 +22,7 @@ const descriptor = (id, content, overrides = {}) => {
     ...overrides,
   };
 };
-const manifest = (resources, sequence = 1, digest = 'a'.repeat(64)) => ({
-  sequence,
-  manifestSha256: digest,
-  manifest: { resources },
-});
+const manifest = (resources, sequence = 1) => makeVerifiedManifest(resources, { sequence });
 const emptyInventory = () => ({ schemaVersion: 1, manifestSequence: 0, manifestSha256: null, resources: [] });
 const options = (root, inventory, persistInventory, fetchImpl) => ({
   root,
@@ -98,7 +95,7 @@ test('applies a multi-resource update with one inventory activation after every 
   try {
     const plan = planResourceUpdate(
       { sequence: 0, manifestSha256: null, resources: [] },
-      manifest(resources, 1, 'b'.repeat(64)),
+      manifest(resources, 1),
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
     const result = await updateResources(plan, {
@@ -108,7 +105,7 @@ test('applies a multi-resource update with one inventory activation after every 
       }),
     });
     assert.equal(persisted.manifestSequence, 1);
-    assert.equal(persisted.manifestSha256, 'b'.repeat(64));
+    assert.equal(persisted.manifestSha256, manifest(resources, 1).manifestSha256);
     assert.deepEqual(persisted.resources.map(item => item.id), ['font-ui', 'language-en-AU']);
     assert.equal(result.installed.length, 2);
     for (const item of persisted.resources) await readFile(join(root, item.path));
@@ -124,7 +121,7 @@ test('does not update the active inventory when any resource in a batch fails', 
   try {
     const plan = planResourceUpdate(
       { sequence: 0, manifestSha256: null, resources: [] },
-      manifest(resources, 1, 'c'.repeat(64)),
+      manifest(resources, 1),
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
     await assert.rejects(updateResources(plan, {
@@ -162,7 +159,7 @@ test('requires explicit approval before replacing a resource still claimed by an
   try {
     const plan = planResourceUpdate(
       { sequence: 1, manifestSha256: currentInventory.manifestSha256, resources: [old] },
-      manifest([next], 2, 'e'.repeat(64)),
+      manifest([next], 2),
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
     await assert.rejects(updateResources(plan, {
