@@ -1,75 +1,82 @@
 # Brightdesk Resource Delivery
 
-Shared, secure resource downloading, installation, updating and ownership-checked cleanup infrastructure for Brightdesk.
+Shared infrastructure for securely downloading, verifying, installing, updating and removing approved Brightdesk resource payloads.
 
-> **Status: implementation foundation on a draft pull request — not production-approved.** The implementation head `e869d4537b204cb3dc795d14320da80060e6f50b` passed exact-head Node.js 26.14.0 runtime, syntax and automated-test verification on Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon) through Brightdesk-Assets run [48053041434](https://github.com/conz20/Brightdesk-Assets/actions/runs/48053041434). That verified revision includes signed-manifest duplicate-key rejection, bounded staging-marker reads, cancellation checks immediately before staging deletion, and inventory commit read-back checks. This does not qualify native filesystem behaviour or power-loss recovery, nor approve production signing keys, customer resource publication, a connected product inventory adapter or product runtime integration. Revalidate later implementation changes at their exact head.
+> **Reviewed: 8 December 2026. Main branch status: implementation foundation present; not production-approved.** The shared resource lifecycle implementation is now part of `main`. This repository remains private Brightdesk engineering infrastructure, not a customer product or an eleventh application. Its current implementation is not approved for customer downloads, production release or product runtime integration.
 
-## Purpose and ownership
+## Purpose
 
-This is private engineering infrastructure, not an eleventh Brightdesk product. It manages approved, non-customer-content resources such as language packs, approved fonts and other owner-approved payloads.
+Brightdesk-Resource-Delivery manages approved, non-customer-content resource payloads used by Brightdesk products and supporting components. It does not install, update or uninstall the desktop applications themselves.
 
-- **Resource Delivery:** signed-manifest verification, approved-origin transport, bounded downloads, integrity checks, immutable resource storage, update planning/application and ownership-checked resource cleanup. Resource IDs use NFC-normalised lowercase identity for version-directory hashing, preventing case/Unicode path mismatches.
-- **Brightdesk-Suite and the ten products:** own desktop application installers, application updaters, application uninstallers, release UX, channels, version policy and platform packaging.
-- **Brightdesk-Localization:** owns language catalogues, locale metadata, translations, dictionaries, provenance and licensing.
-- **Brightdesk-Fonts:** owns the font catalogue, binaries, provenance and licensing.
-- **Brightdesk-Voice:** owns speech capability and model selection; Resource Delivery may transport only approved model payloads.
-- **Brightdesk-Release-Tools:** owns release artifact and release-manifest auditing.
-- **Brightdesk-Engine:** remains local/offline and is not given a network client.
-- **Brightdesk-Services:** remains optional and is never a required customer runtime dependency.
+The repository remains local-first and privacy-preserving. Products must continue to work offline with resources already installed. Network access is limited to official Brightdesk-controlled update and language-resource locations.
 
-No customer documents, telemetry, advertisements, analytics, accounts, cloud storage, collaboration, remote AI or arbitrary third-party URLs are permitted.
+## Implemented foundation on `main`
 
-## Implemented modules
+The repository now contains a zero-dependency Node.js ESM implementation aligned to Node.js 26.14.0, its built-in test suite, security and integration documentation, and the shared Brightdesk engineering procedures.
 
-- **resource-manifest.mjs:** descriptor validation and safe portable relative paths.
-- **signed-manifest.mjs:** Ed25519 verification, duplicate JSON-key rejection, expiry, key identity and sequence/digest rollback checks.
-- **resource-downloader.mjs:** bounded HTTPS download requiring HTTP 200, identity content encoding, streaming, progress, cancellation, exact size and SHA-256. It refuses to replace an existing destination and atomically creates the final file name without clobbering a file created concurrently.
-- **resource-update-plan.mjs:** deterministic install/update/unchanged/removal-candidate planning. Missing manifest entries are not automatically deleted.
-- **Batch resource updater:** stages every changed payload before one inventory activation commit, requires owner approval for changes to resources claimed by other products, and prevents partial updates from advancing the manifest sequence.
-- **resource-installer.mjs:** single-resource installation into immutable versioned storage. It requires the shared store lock and a fresh inventory read, rechecks the complete inventory fingerprint before downloading, verifies existing payloads before reuse, and publishes new payloads with an atomic no-clobber hard link. A consuming product cannot set the resource-owner removal approval flag during installation.
-- **resource-uninstaller.mjs:** read-only dry-run, consumer-claim release, deletion of exact unchanged files only inside Resource Delivery's managed version store, and locked inventory read-back before reporting a successful removal.
-- **resource-inventory-fingerprint.mjs:** canonical JSON SHA-256 fingerprints for atomic inventory compare-and-swap adapters.
-- **resource-recovery.mjs:** conservative cleanup of old, validly marked staging directories; with the current inventory read under the shared lock, it can also remove old empty unreferenced version directories without recursively deleting payloads. Non-empty and uncertain directories are retained.
+Implemented capabilities include:
 
-See the resource lifecycle contract in docs/RESOURCE_INSTALLER_UPDATER.md for API signatures, inventory format, ownership rules and current limitations.
+- Ed25519 signed-manifest verification over exact manifest bytes, including duplicate-key rejection, key identity, expiry and sequence/digest rollback checks.
+- Approved HTTPS-origin enforcement; redirects, URL credentials, queries and fragments are rejected.
+- Bounded streamed downloads with cancellation, exact byte-size and SHA-256 verification, and atomic no-clobber file publication.
+- Safe resource descriptors and portable paths.
+- Deterministic install, update, unchanged and removal-candidate planning. Missing manifest entries are not automatically deleted.
+- Single-resource installation and batch updates using immutable versioned storage, a shared cross-product lock and a consumer-owned inventory persistence contract.
+- Ownership-aware uninstall planning and deletion, canonical inventory fingerprints, and read-back verification after inventory persistence.
+- Conservative staging recovery using valid installer markers with bounded marker reads and cancellation checks.
+- Inventory-aware orphan recovery: when the complete current inventory is read under the shared lock, recovery may remove only old, empty immutable-version directories that are not referenced by that inventory. Removal uses non-recursive `rmdir`; non-empty payload directories are never recursively deleted. Without the inventory reader, immutable-version pruning is disabled.
+- **128 automated test declarations across 14 Node.js test files.**
 
-## Inventory and persistence
+The implementation is a shared lifecycle foundation. Each consuming product must still provide a durable, atomic, concurrency-safe inventory adapter and shared cross-process lock.
 
-The installer, updater and uninstaller use one consumer-owned JSON inventory containing manifest sequence/digest, resource ID/version, physical managed path, logical path, byte size, SHA-256, consumer claims and owner removal approval.
+## Verification status
 
-The product must provide a persistInventory(nextInventory, expectedState) callback that performs one durable atomic write or compare-and-swap, a getCurrentInventory() reader, and one cross-process withResourceStoreLock(operation) shared by every product using the same resource store. Resource Delivery supplies the expected prior manifest sequence, digest and canonical full-inventory fingerprint; fingerprintResourceInventory() is exported for the adapter. Updater and uninstaller read the complete inventory back under the same lock after persistence and refuse to report success unless its canonical fingerprint matches the intended state. This confirms visible state, not power-loss durability; the adapter must still implement a genuinely durable atomic compare-and-swap. A plain non-atomic write is not sufficient. The inventory must be stored in an application-owned location not writable by untrusted local processes; it must never be reconstructed by scanning files.
+The exact implementation head `03e68b2a700efa02a4095b11409727082b6fffc3` passed the full `npm run verify` command using Node.js 26.14.0 on all three standard GitHub-hosted platforms:
 
-Multi-resource updates stage every changed payload first and then make the inventory change in one commit. A failure during staging leaves the old inventory active. A completed version directory can remain unreferenced after a later batch failure. `recoverResourceStore()` removes old staging directories with valid installer markers and, only when supplied a current inventory reader under the shared lock, old empty unreferenced version directories. It uses non-recursive directory removal: any version directory containing a file or subdirectory is retained, as are referenced, recent, malformed or uncertain entries. Without the inventory reader, version pruning is disabled.
+- Ubuntu 24.04 — passed
+- Windows Server 2025 — passed
+- macOS 26 (Apple Silicon) — passed
 
-Uninstall planning separates shared resources, owner-retained resources and files eligible for removal. Installer, updater, uninstaller and staging recovery must all use the same cross-process resource-store lock. Execution reloads the inventory under a cross-process lock shared by all products using the resource store, rejecting stale dry-run plans before deleting anything. The uninstaller only deletes exact digest-matching regular files whose inventory path is inside .brightdesk-resource-store/versions/. Modified files, symlinks, unsafe path components and customer files are left untouched. Empty directories are intentionally retained.
+See [Brightdesk-Assets validation run 48054227879](https://github.com/conz20/Brightdesk-Assets/actions/runs/48054227879). Each platform checked out the same exact source commit, verified its base ancestry and completed the runtime, syntax and automated-test checks.
 
-## Application installer boundary
+Passing automated tests do not qualify native filesystem and recovery behavior, power-loss or disk-full safety, production signing-key operations, a connected product inventory/lock adapter, official resource publication or product runtime integration.
 
-This repository does not install, update or uninstall Pages, Sheets, Decks, Notes, Database, Forms, Lists, Planner, To Do or Workspace. Their application installers/updaters/uninstallers belong in their respective product repositories. Resource Delivery only manages shared resource payloads used by those applications.
+## Ownership boundaries
 
-## Development
+- **Brightdesk-Resource-Delivery:** shared resource transport, manifest verification, integrity checks, local installation/update and ownership-checked resource cleanup.
+- **Brightdesk-Suite and the ten product repositories:** application installers, application updaters, uninstallers, release experience, channels, version policy and platform packaging.
+- **Brightdesk-Localization:** language catalogues, locale metadata, dictionaries, translations, provenance and licensing.
+- **Brightdesk-Fonts:** font catalogue, font binaries, provenance and licensing.
+- **Brightdesk-Voice:** speech capability, model selection and model-pack admission. Resource Delivery transports only approved model payloads.
+- **Brightdesk-Release-Tools:** release-artifact and release-manifest auditing.
+- **Brightdesk-Engine:** local/offline functionality; it does not gain a network client through this repository.
+- **Brightdesk-Services:** optional infrastructure and never a required customer runtime dependency.
 
-Requirements: Node.js 26.14.0.
+The customer product lineup remains exactly Pages, Sheets, Decks, Notes, Database, Forms, Lists, Planner, To Do and Workspace. This repository is supporting infrastructure only.
 
-Run node --version and npm run verify from a checkout. There are no runtime or development package dependencies. The verify script enforces the exact runtime, checks syntax for all modules and runs the Node built-in test suite. The GitHub Actions Quality workflow defines the same verification command on sequential Ubuntu 24.04, Windows Server 2025 and macOS 26 Apple Silicon runners with exact Node.js 26.14.0. Draft pull requests skip that private workflow. The implementation head listed above passed the isolated Brightdesk-Assets validation on all three GitHub-hosted platforms; the private Quality workflow skip is not counted as a pass. Revalidate later implementation changes at their exact head. Automated suite results do not replace native filesystem/recovery qualification, security review or product integration.
+## Security and privacy requirements
 
-## Production release gates
+Any implementation must:
 
-Do not integrate or release this package to customer applications until:
+- Accept resources only from approved Brightdesk-controlled HTTPS origins.
+- Verify the signed manifest, resource identity, version, size, cryptographic digest and required signature before activation.
+- Reject unsafe paths, unexpected sources, malformed metadata, symbolic-link escapes, oversized downloads and mismatched hashes.
+- Install atomically and preserve the last known-good resource if download, verification or installation fails.
+- Retain already installed resources for offline use.
+- Never download dictionaries from third-party hosts at customer runtime.
+- Never upload customer documents, typed text, selections, application content or personal data.
+- Add no customer accounts, sign-in, cloud sync, telemetry, analytics, advertising, crash reporting or remote AI.
+- Avoid introducing a mandatory runtime dependency unless the owning product explicitly adopts and verifies it.
 
-1. The full suite passes on the exact pinned Node.js runtime at the exact PR head.
-2. Windows, macOS and Linux filesystem, link/reparse-point, replacement, cancellation, permission, disk-full and crash tests pass.
-3. The product-provided inventory adapter is implemented, durable, atomic and concurrency-safe.
-4. Marker-backed staging recovery, idempotent interrupted-uninstall handling and conservative orphan-version cleanup are implemented in the draft. With the complete current inventory reader under the shared lock, recovery may remove only old, empty unreferenced version directories; without that reader, version pruning is disabled. Non-empty payload directories are never recursively deleted. Exact-runtime, native filesystem, crash and power-loss qualification remain outstanding.
-5. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery are approved.
-6. Resource owners approve provenance, licences and redistribution terms.
-7. One low-risk consumer integrates the package with offline, rollback and restart tests.
-8. Human security and release approval is recorded.
+## Remaining production gates
 
-No production key, live resource endpoint or real resource payload is included in this foundation.
+Do not describe the implementation as production-ready, publish resource payloads or integrate it into customer applications until the relevant evidence and approvals exist. Outstanding work includes:
 
-## Speech-recognition model resources
+1. Windows, macOS and Linux native filesystem/recovery qualification, including links/reparse points, replacement races, permissions, cancellation, disk-full conditions, process termination and power-loss recovery.
+2. A durable, atomic and concurrency-safe inventory adapter and shared cross-process lock supplied by a consuming product.
+3. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery.
+4. Resource-owner approval of provenance, licences and redistribution terms.
+5. A low-risk product integration with offline, rollback and restart testing.
+6. Human security and release approval.
 
-The speech-model delivery contract is documented in [Speech-model resource delivery](docs/SPEECH-MODEL-RESOURCE-DELIVERY.md). Brightdesk-Voice retains ownership of recognition capability, model-pack manifests, measured quality and admission decisions. Resource Delivery provides the shared transport and local resource lifecycle only. The speech catalogue, signing-key operations, approved model packs and product integration are not yet implemented.
-
-The shared speech resource store must use the same immutable version directories and consumer-owned inventory described above. All products share one store and cross-process inventory lock; removing one product releases only its own claim and must not delete a speech model still used by another product.
+No production signing key, live resource endpoint, official speech-model catalogue or real production resource payload is included in the current foundation. Customer resource downloads and product runtime integrations remain disabled until these gates are completed and approved.
