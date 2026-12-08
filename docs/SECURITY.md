@@ -47,6 +47,7 @@ The filesystem code assumes the designated resource root and inventory are not w
 - A partial `resourceIds` update cannot advance the accepted manifest sequence/digest. The updater requires `advanceManifestState: false` until every planned install, update and unchanged entry is included.
 - A new resource version does not inherit the previous version's `ownerApprovedRemoval` value; the new record resets it to `false`.
 - The inventory adapter receives expected prior manifest sequence, manifest digest and full inventory digest for atomic compare-and-swap.
+- After persistence callbacks return, updater and uninstaller re-read the complete inventory under the same shared lock and compare its canonical fingerprint with the intended state. A no-op or mismatched write is not reported as success. Read-back confirms visible state but cannot prove power-loss durability.
 
 ### Uninstall and ownership
 
