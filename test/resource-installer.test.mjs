@@ -48,7 +48,7 @@ test('installs a verified resource into an immutable versioned path and persists
       verifiedManifest: manifest([resource]),
       ownerApprovedRemoval: true,
     });
-    assert.equal(result.resource.id, resource.id);
+    assert.equal(result.id, resource.id);
     assert.ok(result.path.startsWith('.brightdesk-resource-store/versions/'));
     assert.deepEqual(await readFile(join(root, result.path)), Buffer.from('approved dictionary'));
     assert.equal(persisted.resources.length, 1);
