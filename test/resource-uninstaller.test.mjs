@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { planResourceUninstall, uninstallResources } from '../src/resource-uninstaller.mjs';
+
+const bytes = Buffer.from('Brightdesk managed resource');
+const sha256 = createHash('sha256').update(bytes).digest('hex');
+const record = (overrides = {}) => ({
+  id: 'dictionary-en-AU',
+  version: '1.0.0',
+  path: 'resources/dictionary.bin',
+  size: bytes.length,
+  sha256,
+  consumers: ['brightdesk-pages'],
+  ownerApprovedRemoval: true,
+  ...overrides,
+});
+const inventory = (...resources) => ({ schemaVersion: 1, resources });
+const persist = async (next) => { persisted = next; };
+let persisted;
+
+test('creates an exact dry-run plan without changing files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  try {
+    await mkdir(join(root, 'resources'));
+    await writeFile(join(root, record().path), bytes);
+    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
+    assert.deepEqual(plan.delete.map(item => item.id), ['dictionary-en-AU']);
+    assert.deepEqual(plan.releaseOnly, []);
+    assert.deepEqual(await readFile(join(root, record().path)), bytes);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('preserves a shared resource and releases only the requesting consumer claim', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  persisted = undefined;
+  try {
+    await mkdir(join(root, 'resources'));
+    await writeFile(join(root, record().path), bytes);
+    const starting = inventory(record({ consumers: ['brightdesk-pages', 'brightdesk-sheets'] }));
+    const plan = planResourceUninstall('brightdesk-pages', starting);
+    assert.deepEqual(plan.delete, []);
+    assert.deepEqual(plan.releaseOnly.map(item => item.id), ['dictionary-en-AU']);
+    const result = await uninstallResources(plan, { root, persistInventory: persist });
+    assert.deepEqual(result.removed, []);
+    assert.deepEqual(result.preserved, ['dictionary-en-AU']);
+    assert.deepEqual(persisted.resources[0].consumers, ['brightdesk-sheets']);
+    assert.deepEqual(await readFile(join(root, record().path)), bytes);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('deletes only an unchanged, owned file and persists the resulting inventory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  persisted = undefined;
+  try {
+    await mkdir(join(root, 'resources'));
+    await writeFile(join(root, record().path), bytes);
+    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
+    const result = await uninstallResources(plan, { root, persistInventory: persist });
+    assert.deepEqual(result.removed, ['dictionary-en-AU']);
+    assert.deepEqual(result.conflicts, []);
+    assert.deepEqual(persisted.resources, []);
+    await assert.rejects(readFile(join(root, record().path)), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('keeps modified files and reports an integrity conflict', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  persisted = undefined;
+  try {
+    await mkdir(join(root, 'resources'));
+    await writeFile(join(root, record().path), Buffer.from('user changed this'));
+    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
+    const result = await uninstallResources(plan, { root, persistInventory: persist });
+    assert.deepEqual(result.removed, []);
+    assert.equal(result.conflicts.length, 1);
+    assert.equal(result.conflicts[0].reason, 'content-mismatch');
+    assert.deepEqual(await readFile(join(root, record().path)), Buffer.from('user changed this'));
+    assert.equal(persisted.resources.length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('rejects path traversal in trusted inventory records', () => {
+  assert.throws(() => planResourceUninstall('brightdesk-pages', inventory(
+    record({ path: '../customer-document.txt' }),
+  )), /path/i);
+});
+
+test('refuses to follow a symlinked directory during removal', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  const outside = await mkdtemp(join(tmpdir(), 'brightdesk-outside-'));
+  persisted = undefined;
+  try {
+    await writeFile(join(outside, 'dictionary.bin'), bytes);
+    await symlink(outside, join(root, 'resources'), 'dir');
+    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
+    const result = await uninstallResources(plan, { root, persistInventory: persist });
+    assert.deepEqual(result.removed, []);
+    assert.equal(result.conflicts[0].reason, 'unsafe-path');
+    assert.deepEqual(await readFile(join(outside, 'dictionary.bin')), bytes);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test('requires a durable inventory persistence callback before uninstalling', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  try {
+    await mkdir(join(root, 'resources'));
+    await writeFile(join(root, record().path), bytes);
+    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
+    await assert.rejects(uninstallResources(plan, { root }), /persistInventory/i);
+    assert.deepEqual(await readFile(join(root, record().path)), bytes);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('keeps an owner-controlled resource when physical removal is not approved', async () => {
+  const plan = planResourceUninstall('brightdesk-pages', inventory(
+    record({ ownerApprovedRemoval: false }),
+  ));
+  assert.deepEqual(plan.delete, []);
+  assert.deepEqual(plan.releaseOnly, []);
+  assert.deepEqual(plan.retainByOwner.map(item => item.id), ['dictionary-en-AU']);
+});
