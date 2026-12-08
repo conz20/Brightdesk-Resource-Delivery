@@ -44,8 +44,11 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 
 - Requires the descriptor to exactly match an entry in the caller-verified manifest.
 - Writes into `.brightdesk-resource-store/versions/<sha256(NFC-lowercase(resource.id))>/<sha256(resource.version)>/<logicalPath>`; it does not overwrite a previous version in place.
-- Reuses an existing version only after checking file type, size and SHA-256.
-- Adds the consumer claim to the inventory after the payload is verified and staged.
+- Reuses an existing version only after checking regular-file type, stable file identity, exact size and SHA-256.
+- Requires the shared `withResourceStoreLock(operation)` and `getCurrentInventory()` callbacks. The current inventory is re-read while the lock is held; a stale full-inventory fingerprint is rejected before any download.
+- Publishes the staged payload with an atomic no-clobber hard link into the immutable version directory. An existing or concurrently created target is never replaced. A filesystem that cannot create the required hard link fails closed.
+- Adds the consumer claim to the inventory only after the payload has been verified and staged and after the current inventory snapshot has been revalidated.
+- Does not allow the consuming product to set `ownerApprovedRemoval`. New records default to `false`; an existing trusted owner-approval value is preserved. The field can only be established by the resource owner's trusted inventory process.
 - Does not advance the inventory's accepted manifest sequence when installing only one item from a larger manifest.
 
 ### Update a resource set
@@ -130,7 +133,7 @@ The first implementation is not yet production-ready:
 - The caller's atomic inventory adapter and shared cross-process resource-store lock have not been integrated or qualified.
 - A crash can leave an unreferenced immutable version folder or staging folder. Active inventory is unchanged unless its atomic persistence callback commits. `recoverResourceStore()` removes only old, validly marked staging directories under the shared lock; unreferenced immutable version directories and unknown staging entries are retained.
 - Filesystem race protection assumes the managed root is not writable by untrusted processes. Windows reparse-point behavior and POSIX symlink behavior need platform qualification.
-- The installer uses filesystem rename and file-handle checks that still need Windows, macOS and Linux testing, including interruption and disk-full cases.
+- Installer publication now uses same-filesystem hard links rather than rename-overwrite semantics. Hard-link creation, file-handle checks, no-clobber behavior and failure cleanup still need Windows, macOS and Linux testing, including interruption and disk-full cases.
 - The uninstaller deletes individual verified files and intentionally leaves empty directories. Directory cleanup and owner-retained cache cleanup are separate future work.
 - Production signing-key ceremony, trusted-key distribution, rotation, revocation and emergency recovery are not implemented.
 - No product repository integration or official resource publication is included.
