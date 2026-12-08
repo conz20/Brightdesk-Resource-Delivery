@@ -13,6 +13,10 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 const STORE_DIRECTORY = '.brightdesk-resource-store';
 const MANAGED_STORE_PREFIX = '.brightdesk-resource-store/versions/';
 
+function normalizeResourceId(value) {
+  return value.normalize('NFC').toLowerCase();
+}
+
 function compareStableText(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -312,14 +316,14 @@ async function applyResourceBatch(resources, currentInventory, options) {
   } = options;
   const canonicalRoot = await prepareStore(root);
   const stagedResults = [];
-  const byId = new Map(currentInventory.resources.map(item => [item.id.toLowerCase(), item]));
+  const byId = new Map(currentInventory.resources.map(item => [normalizeResourceId(item.id), item]));
 
   for (const resource of resources) {
     const validated = validateResource(resource, {
       allowedOrigins,
       maxBytes: maxResourceBytes,
     });
-    const previous = byId.get(validated.id.toLowerCase());
+    const previous = byId.get(normalizeResourceId(validated.id));
     if (previous && previous.version === validated.version && (
         previous.logicalPath !== validated.path ||
         previous.size !== validated.size ||
@@ -360,7 +364,7 @@ async function applyResourceBatch(resources, currentInventory, options) {
       consumers,
       ownerApprovedRemoval: ownerApprovedRemoval || previous?.ownerApprovedRemoval === true,
     };
-    const existingIndex = nextInventory.resources.findIndex(item => item.id.toLowerCase() === resource.id.toLowerCase());
+    const existingIndex = nextInventory.resources.findIndex(item => normalizeResourceId(item.id) === normalizeResourceId(resource.id));
     if (existingIndex >= 0) nextInventory.resources[existingIndex] = nextRecord;
     else nextInventory.resources.push(nextRecord);
   }
@@ -398,8 +402,8 @@ export async function installResource(resource, options = {}) {
   }
   const currentState = resourceStateFromInventory(validatedInventory);
   const plan = planResourceUpdate(currentState, verifiedManifest, { allowedOrigins, maxResourceBytes });
-  const id = validatedResource.id.toLowerCase();
-  if (![...plan.install, ...plan.update, ...plan.unchanged].some(item => item.id.toLowerCase() === id)) {
+  const id = normalizeResourceId(validatedResource.id);
+  if (![...plan.install, ...plan.update, ...plan.unchanged].some(item => normalizeResourceId(item.id) === id)) {
     throw new Error('Requested resource is not part of the verified update plan');
   }
   const result = await updateResources(plan, {
@@ -408,9 +412,9 @@ export async function installResource(resource, options = {}) {
     resourceIds: [validatedResource.id],
     advanceManifestState: false,
   });
-  return result.installed.find(item => item.id.toLowerCase() === id) ?? {
+  return result.installed.find(item => normalizeResourceId(item.id) === id) ?? {
     id: validatedResource.id,
-    path: validatedInventory.resources.find(item => item.id.toLowerCase() === id)?.path,
+    path: validatedInventory.resources.find(item => normalizeResourceId(item.id) === id)?.path,
     status: 'already-installed',
   };
 }
@@ -482,21 +486,21 @@ export async function updateResources(plan, options = {}) {
     }
   }
 
-  const verifiedById = new Map(plan.verifiedResources.map(item => [item.id.toLowerCase(), item]));
+  const verifiedById = new Map(plan.verifiedResources.map(item => [normalizeResourceId(item.id), item]));
   const changed = [...plannedInstall, ...plannedUpdate];
   const changedIds = new Set();
   for (const descriptor of changed) {
-    const signed = verifiedById.get(descriptor.id.toLowerCase());
+    const signed = verifiedById.get(normalizeResourceId(descriptor.id));
     if (!signed || !descriptorMatches(signed, descriptor)) {
       throw new Error(`Changed resource ${descriptor.id} is not in the verified manifest plan`);
     }
-    if (changedIds.has(descriptor.id.toLowerCase())) throw new Error(`Duplicate changed resource: ${descriptor.id}`);
-    changedIds.add(descriptor.id.toLowerCase());
+    if (changedIds.has(normalizeResourceId(descriptor.id))) throw new Error(`Duplicate changed resource: ${descriptor.id}`);
+    changedIds.add(normalizeResourceId(descriptor.id));
   }
 
-  const existingById = new Map(currentInventory.resources.map(item => [item.id.toLowerCase(), item]));
+  const existingById = new Map(currentInventory.resources.map(item => [normalizeResourceId(item.id), item]));
   for (const descriptor of plannedUnchanged) {
-    const existing = existingById.get(descriptor.id.toLowerCase());
+    const existing = existingById.get(normalizeResourceId(descriptor.id));
     if (!existing || existing.version !== descriptor.version ||
         existing.logicalPath !== descriptor.path || existing.size !== descriptor.size ||
         existing.sha256.toLowerCase() !== descriptor.sha256.toLowerCase()) {
@@ -512,7 +516,7 @@ export async function updateResources(plan, options = {}) {
     maxResourceBytes,
   });
   for (const descriptor of plannedUnchanged) {
-    const stored = nextInventory.resources.find(item => item.id.toLowerCase() === descriptor.id.toLowerCase());
+    const stored = nextInventory.resources.find(item => normalizeResourceId(item.id) === normalizeResourceId(descriptor.id));
     if (!stored.consumers.includes(consumerId)) stored.consumers.push(consumerId);
     stored.consumers.sort();
     const verifiedPath = await inspectVersion(
