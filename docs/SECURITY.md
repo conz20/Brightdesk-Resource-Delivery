@@ -37,8 +37,10 @@ The filesystem code assumes the designated resource root and inventory are not w
 - Downloads stream to an exclusive temporary file with restrictive permissions. Exact byte count and SHA-256 are checked before the file is synced and closed.
 - A pre-existing destination file is rejected. Final installation uses an atomic no-clobber hard link, so a target created by another process during download is not overwritten. Filesystems that cannot create the required hard link fail closed.
 - Abort signal and progress callback are supported; failed downloads remove their temporary file.
-- Installed payloads are written to immutable version directories under `.brightdesk-resource-store/versions/<id-hash>/<version-hash>/...`; active versions are not overwritten in place.
-- Existing version files are rechecked for regular-file type, exact size and SHA-256 before reuse.
+- Installed payloads are published to immutable version directories under `.brightdesk-resource-store/versions/<id-hash>/<version-hash>/...` with an atomic no-clobber hard link. A pre-existing or concurrently created final path is never replaced; unsupported hard-link operations fail closed.
+- Existing version files are rechecked for regular-file type, stable device/inode, exact size and SHA-256 before reuse.
+- A single-resource install requires the shared resource-store lock and reloads the full inventory under that lock before any download. The current inventory fingerprint must still match the plan.
+- A consuming product cannot set `ownerApprovedRemoval` during installation. New resource entries default to owner approval `false`; an existing value is preserved from trusted inventory.
 - A batch update stages all changed resources before calling the inventory adapter once to activate the new resource set.
 - The inventory adapter receives expected prior manifest sequence, manifest digest and full inventory digest for atomic compare-and-swap.
 
