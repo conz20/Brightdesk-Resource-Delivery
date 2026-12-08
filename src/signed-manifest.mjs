@@ -64,17 +64,15 @@ function rejectDuplicateJsonObjectKeys(text) {
     while (next < text.length && /\s/.test(text[next])) next += 1;
     const container = containers.at(-1);
     if (text[next] === ':' && container?.type === 'object') {
-      // JSON.parse decodes escapes so "sequence" and "\\u0073equence"
-      // are compared as the same property name.
+      // Decode escapes so "sequence" and "\u0073equence" compare equally.
       const key = JSON.parse(text.slice(start, index));
       if (container.keys.has(key)) {
-        throw new TypeError(\`Signed manifest contains a duplicate JSON object key: \${key}\`);
+        throw new TypeError('Signed manifest contains a duplicate JSON object key: ' + key);
       }
       container.keys.add(key);
     }
   }
 }
-
 function toManifestBytes(value) {
   if (typeof value === 'string') return Buffer.from(value, 'utf8');
   if (Buffer.isBuffer(value) || value instanceof Uint8Array) return Buffer.from(value);
