@@ -164,3 +164,20 @@ test('rejects unsupported and oversized manifest inputs', () => {
   assert.throws(() => verifySignedManifest({ ...signed(), maxManifestBytes: 10 }), /size limit/i);
   assert.throws(() => verifySignedManifest({ ...signed(), manifestBytes: {} }), /UTF-8 string/i);
 });
+
+
+test('rejects duplicate JSON object keys, including escaped spellings of the same key', () => {
+  const original = signed();
+  const duplicateJson = original.manifestBytes.toString('utf8').replace(
+    '"sequence":5,',
+    '"sequence":5,"\\u0073equence":5,',
+  );
+  const manifestBytes = Buffer.from(duplicateJson, 'utf8');
+  const signature = sign(null, manifestBytes, privateKey).toString('base64');
+
+  assert.throws(() => verifySignedManifest({
+    ...original,
+    manifestBytes,
+    signature,
+  }), /duplicate.*key/i);
+});
