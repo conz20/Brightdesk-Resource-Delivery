@@ -1,0 +1,175 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { installResource, updateResources } from '../src/resource-installer.mjs';
+import { planResourceUpdate } from '../src/resource-update-plan.mjs';
+
+const origin = 'https://resources.brightdesk.example';
+const bytesFor = (text) => Buffer.from(text);
+const descriptor = (id, content, overrides = {}) => {
+  const bytes = bytesFor(content);
+  return {
+    id,
+    version: '1.0.0',
+    url: `${origin}/${id}.bin`,
+    path: `packs/${id}.bin`,
+    size: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    ...overrides,
+  };
+};
+const manifest = (resources, sequence = 1, digest = 'a'.repeat(64)) => ({
+  sequence,
+  manifestSha256: digest,
+  manifest: { resources },
+});
+const emptyInventory = () => ({ schemaVersion: 1, manifestSequence: 0, manifestSha256: null, resources: [] });
+const options = (root, inventory, persistInventory, fetchImpl) => ({
+  root,
+  consumerId: 'brightdesk-pages',
+  inventory,
+  persistInventory,
+  allowedOrigins: [origin],
+  maxResourceBytes: 1024,
+  fetchImpl,
+});
+const responseFor = (content) => new Response(Buffer.from(content), { status: 200 });
+
+test('installs a verified resource into an immutable versioned path and persists its ownership', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('dictionary-en-AU', 'approved dictionary');
+  let persisted;
+  try {
+    const result = await installResource(resource, {
+      ...options(root, emptyInventory(), async value => { persisted = value; }, async () => responseFor('approved dictionary')),
+      verifiedManifest: manifest([resource]),
+      ownerApprovedRemoval: true,
+    });
+    assert.equal(result.resource.id, resource.id);
+    assert.ok(result.path.startsWith('.brightdesk-resource-store/versions/'));
+    assert.deepEqual(await readFile(join(root, result.path)), Buffer.from('approved dictionary'));
+    assert.equal(persisted.resources.length, 1);
+    assert.deepEqual(persisted.resources[0].consumers, ['brightdesk-pages']);
+    assert.equal(persisted.resources[0].ownerApprovedRemoval, true);
+    assert.equal(persisted.resources[0].logicalPath, resource.path);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('rejects a descriptor that is not present in the caller-verified manifest', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('not-signed', 'content');
+  let persisted = false;
+  try {
+    await assert.rejects(installResource(resource, {
+      ...options(root, emptyInventory(), async () => { persisted = true; }, async () => responseFor('content')),
+      verifiedManifest: manifest([]),
+    }), /verified manifest/i);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('does not activate a resource when the downloaded bytes fail verification', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('dictionary-en-AU', 'expected content');
+  let persisted = false;
+  try {
+    await assert.rejects(installResource(resource, {
+      ...options(root, emptyInventory(), async () => { persisted = true; }, async () => responseFor('wrong content')),
+      verifiedManifest: manifest([resource]),
+    }), /size|SHA-256/i);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('applies a multi-resource update with one inventory activation after every resource is staged', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const inventory = emptyInventory();
+  const resources = [descriptor('language-en-AU', 'language bytes'), descriptor('font-ui', 'font bytes')];
+  let persisted;
+  try {
+    const plan = planResourceUpdate(
+      { sequence: 0, manifestSha256: null, resources: [] },
+      manifest(resources, 1, 'b'.repeat(64)),
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    const result = await updateResources(plan, {
+      ...options(root, inventory, async value => { persisted = value; }, async url => {
+        const id = url.pathname.split('/').pop().replace('.bin', '');
+        return responseFor(id === 'language-en-AU' ? 'language bytes' : 'font bytes');
+      }),
+    });
+    assert.equal(persisted.manifestSequence, 1);
+    assert.equal(persisted.manifestSha256, 'b'.repeat(64));
+    assert.deepEqual(persisted.resources.map(item => item.id), ['font-ui', 'language-en-AU']);
+    assert.equal(result.installed.length, 2);
+    for (const item of persisted.resources) await readFile(join(root, item.path));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('does not update the active inventory when any resource in a batch fails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resources = [descriptor('first', 'first bytes'), descriptor('second', 'second bytes')];
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(
+      { sequence: 0, manifestSha256: null, resources: [] },
+      manifest(resources, 1, 'c'.repeat(64)),
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    await assert.rejects(updateResources(plan, {
+      ...options(root, emptyInventory(), async () => { persisted = true; }, async url => {
+        if (url.pathname.includes('second')) return responseFor('tampered');
+        return responseFor('first bytes');
+      }),
+    }), /size|SHA-256/i);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('requires explicit approval before replacing a resource still claimed by another product', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const old = descriptor('shared-resource', 'old bytes');
+  const currentInventory = {
+    schemaVersion: 1,
+    manifestSequence: 1,
+    manifestSha256: 'd'.repeat(64),
+    resources: [{
+      id: old.id,
+      version: old.version,
+      path: '.brightdesk-resource-store/versions/old/old/packs/shared-resource.bin',
+      logicalPath: old.path,
+      size: old.size,
+      sha256: old.sha256,
+      consumers: ['brightdesk-pages', 'brightdesk-sheets'],
+      ownerApprovedRemoval: false,
+    }],
+  };
+  const next = descriptor('shared-resource', 'new bytes', { version: '2.0.0' });
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(
+      { sequence: 1, manifestSha256: currentInventory.manifestSha256, resources: [old] },
+      manifest([next], 2, 'e'.repeat(64)),
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    await assert.rejects(updateResources(plan, {
+      ...options(root, currentInventory, async () => { persisted = true; }, async () => responseFor('new bytes')),
+    }), /shared resource|allowSharedUpdate/i);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
