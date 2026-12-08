@@ -42,7 +42,7 @@ The filesystem code assumes the designated resource root and inventory are not w
 
 ### Uninstall and ownership
 
-- Resource uninstall operates only from an explicit inventory; it does not scan folders to guess ownership. Uninstall plan objects are privately branded by the dry-run planner so copied or reconstructed objects are rejected.
+- Resource uninstall and store recovery operate only under the shared resource-store lock and from explicit managed state; resource uninstall operates only from an explicit inventory; it does not scan folders to guess ownership. Uninstall plan objects are privately branded by the dry-run planner so copied or reconstructed objects are rejected.
 - Inventory paths are restricted to `.brightdesk-resource-store/versions/<sha256(NFC-lowercase(resource.id))>/<sha256(NFC(resource.version))>/<logicalPath>`. The ID hash uses NFC-normalised lowercase text; the version hash uses NFC-normalised text. Both hash segments must match the inventory ID/version, and the physical suffix must exactly equal the separately validated logical path.
 - A product releases only its own consumer claim. Shared resources are not physically deleted while another consumer remains.
 - Physical removal requires the final consumer claim, `ownerApprovedRemoval: true` in the trusted inventory, and a fresh owner-provided `authorizeResourceRemoval(resource)` callback returning exactly `true` during the locked execution. The inventory flag alone does not authorize deletion.
@@ -57,9 +57,9 @@ The filesystem code assumes the designated resource root and inventory are not w
 ## Known limitations — not production-ready
 
 - Production signing-key generation, public-key distribution, rotation, revocation and emergency recovery are not implemented.
-- The product-provided inventory persistence adapter and shared cross-process lock are contracts only; no product repository has implemented or qualified them yet.
+- The product-provided inventory persistence adapter and shared cross-process resource-store lock are contracts only; no product repository has implemented or qualified them yet.
 - The code cannot make an arbitrary caller adapter durable or atomic. The adapter must implement compare-and-swap of the full inventory digest.
-- Batch staging can leave an unreferenced version directory or staging directory after interruption. Active inventory remains unchanged unless the commit callback succeeds, but automated orphan/staging recovery is outstanding.
+- Batch staging can leave an unreferenced version directory after interruption. Active inventory remains unchanged unless the commit callback succeeds. `recoverResourceStore` removes only old, validly marked staging directories while holding the shared store lock; it retains unmarked/invalid entries and leaves unreferenced immutable version directories untouched.
 - The uninstaller removes individual files only and intentionally leaves empty directories. Owner-retained cache cleanup and directory pruning are separate work.
 - POSIX symlink and Windows reparse-point behavior, file replacement races, open-file semantics, permissions, disk-full handling, process termination and power-loss recovery need Windows/macOS/Linux qualification.
 - A hostile local process that can modify the application-owned resource root can race path checks. Products must restrict write access; code checks alone are not a substitute for OS ownership/permissions.
