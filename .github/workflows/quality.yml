@@ -17,9 +17,21 @@ concurrency:
 jobs:
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    name: Node.js 26.14.0 checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    name: Node.js 26.14.0 checks (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      # Run one platform at a time to avoid three concurrent runner allocations.
+      max-parallel: 1
+      matrix:
+        include:
+          - platform: Linux (Ubuntu 24.04)
+            runner: ubuntu-24.04
+          - platform: Windows (Server 2025)
+            runner: windows-2025
+          - platform: macOS (26, Apple Silicon)
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
