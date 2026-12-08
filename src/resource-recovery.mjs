@@ -1,6 +1,7 @@
 import { constants } from 'node:fs';
-import { open, lstat, realpath, readdir, rm } from 'node:fs/promises';
+import { open, lstat, realpath, readdir, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { validateResource } from './resource-manifest.mjs';
 
 const STORE_DIRECTORY = '.brightdesk-resource-store';
 const STAGING_DIRECTORY = 'staging';
@@ -8,11 +9,172 @@ const STAGING_PREFIX = 'resource-';
 const MARKER_FILE = '.brightdesk-stage.json';
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_STAGE_MARKER_BYTES = 4 * 1024;
+const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
+const HASH_PATTERN = /^[a-f0-9]{64}$/;
+const CONSUMER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 function compareStableText(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+
+
+function hashSegment(value) {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function referencedVersionDirectories(inventory) {
+  if (!inventory || typeof inventory !== 'object' || Array.isArray(inventory) ||
+      inventory.schemaVersion !== 1 || !Array.isArray(inventory.resources) ||
+      !Number.isSafeInteger(inventory.manifestSequence) || inventory.manifestSequence < 0) {
+    throw new TypeError('Resource recovery requires a valid complete schemaVersion 1 inventory');
+  }
+  const manifestSha256 = inventory.manifestSha256 ?? null;
+  if ((inventory.manifestSequence > 0 &&
+       (typeof manifestSha256 !== 'string' || !HASH_PATTERN.test(manifestSha256))) ||
+      (inventory.manifestSequence === 0 && manifestSha256 !== null &&
+       (typeof manifestSha256 !== 'string' || !HASH_PATTERN.test(manifestSha256)))) {
+    throw new TypeError('Resource recovery inventory manifest rollback state is invalid');
+  }
+
+  const referenced = new Set();
+  const ids = new Set();
+  const paths = new Set();
+  for (const record of inventory.resources) {
+    if (!record || typeof record !== 'object' || Array.isArray(record) ||
+        typeof record.ownerApprovedRemoval !== 'boolean' ||
+        !Array.isArray(record.consumers) ||
+        record.consumers.some(id => typeof id !== 'string' || !CONSUMER_ID_PATTERN.test(id)) ||
+        new Set(record.consumers).size !== record.consumers.length) {
+      throw new TypeError('Resource recovery inventory ownership metadata is invalid');
+    }
+    const validated = validateResource({
+      id: record.id,
+      version: record.version,
+      url: RESOURCE_ORIGIN + '/inventory-record',
+      path: record.logicalPath,
+      size: record.size,
+      sha256: record.sha256,
+    }, { allowedOrigins: [RESOURCE_ORIGIN], maxBytes: Number.MAX_SAFE_INTEGER });
+    const segments = typeof record.path === 'string' ? record.path.split('/') : [];
+    if (segments.length < 5 ||
+        segments[0] !== STORE_DIRECTORY ||
+        segments[1] !== 'versions' ||
+        !HASH_PATTERN.test(segments[2] ?? '') ||
+        !HASH_PATTERN.test(segments[3] ?? '') ||
+        segments[2] !== hashSegment(validated.id.normalize('NFC').toLowerCase()) ||
+        segments[3] !== hashSegment(validated.version.normalize('NFC')) ||
+        segments.slice(4).join('/') !== validated.path) {
+      throw new TypeError('Resource recovery inventory contains an invalid managed version path');
+    }
+    const normalizedId = validated.id.normalize('NFC').toLowerCase();
+    const normalizedPath = record.path.normalize('NFC').toLowerCase();
+    if (ids.has(normalizedId) || paths.has(normalizedPath)) {
+      throw new TypeError('Resource recovery inventory contains duplicate resource ownership records');
+    }
+    ids.add(normalizedId);
+    paths.add(normalizedPath);
+    referenced.add(segments.slice(0, 4).join('/'));
+  }
+  return referenced;
+}
+
+function emptyRecoveryResult() {
+  return {
+    removed: [],
+    retained: [],
+    removedVersionDirectories: [],
+    retainedVersionDirectories: [],
+  };
+}
+
+async function recoverEmptyVersionDirectories(root, referenced, maxAgeMs, now, signal) {
+  const removed = [];
+  const retained = [];
+  const versionsPath = join(root, STORE_DIRECTORY, 'versions');
+  let versionsInfo;
+  try {
+    versionsInfo = await lstat(versionsPath);
+  } catch (error) {
+    if (error.code === 'ENOENT') return { removed, retained };
+    throw error;
+  }
+  if (versionsInfo.isSymbolicLink() || !versionsInfo.isDirectory()) {
+    retained.push({ path: STORE_DIRECTORY + '/versions', reason: 'unsafe-directory' });
+    return { removed, retained };
+  }
+
+  const idEntries = await readdir(versionsPath, { withFileTypes: true });
+  for (const idEntry of idEntries) {
+    if (signal?.aborted) throw signal.reason ?? new Error('Resource recovery aborted');
+    const idRelative = STORE_DIRECTORY + '/versions/' + idEntry.name;
+    if (!HASH_PATTERN.test(idEntry.name) || !idEntry.isDirectory() || idEntry.isSymbolicLink()) {
+      retained.push({ path: idRelative, reason: 'unsafe-entry' });
+      continue;
+    }
+    const idPath = join(versionsPath, idEntry.name);
+    const idInfo = await lstat(idPath);
+    if (idInfo.isSymbolicLink() || !idInfo.isDirectory()) {
+      retained.push({ path: idRelative, reason: 'unsafe-entry' });
+      continue;
+    }
+
+    const versionEntries = await readdir(idPath, { withFileTypes: true });
+    for (const versionEntry of versionEntries) {
+      if (signal?.aborted) throw signal.reason ?? new Error('Resource recovery aborted');
+      const versionRelative = idRelative + '/' + versionEntry.name;
+      if (!HASH_PATTERN.test(versionEntry.name) ||
+          !versionEntry.isDirectory() || versionEntry.isSymbolicLink()) {
+        retained.push({ path: versionRelative, reason: 'unsafe-entry' });
+        continue;
+      }
+      if (referenced.has(versionRelative)) {
+        retained.push({ path: versionRelative, reason: 'referenced-by-inventory' });
+        continue;
+      }
+
+      const versionPath = join(idPath, versionEntry.name);
+      const before = await lstat(versionPath);
+      if (before.isSymbolicLink() || !before.isDirectory()) {
+        retained.push({ path: versionRelative, reason: 'unsafe-entry' });
+        continue;
+      }
+      if (now - before.mtimeMs < maxAgeMs) {
+        retained.push({ path: versionRelative, reason: 'not-old-enough' });
+        continue;
+      }
+      const contents = await readdir(versionPath);
+      if (contents.length !== 0) {
+        retained.push({ path: versionRelative, reason: 'not-empty' });
+        continue;
+      }
+
+      const latest = await lstat(versionPath);
+      if (latest.isSymbolicLink() || !latest.isDirectory() ||
+          latest.dev !== before.dev || latest.ino !== before.ino ||
+          latest.mtimeMs !== before.mtimeMs ||
+          (await readdir(versionPath)).length !== 0) {
+        retained.push({ path: versionRelative, reason: 'changed-during-inspection' });
+        continue;
+      }
+      if (signal?.aborted) throw signal.reason ?? new Error('Resource recovery aborted');
+      try {
+        await rmdir(versionPath);
+        removed.push(versionRelative);
+      } catch (error) {
+        if (error.code === 'ENOTEMPTY' || error.code === 'EEXIST') {
+          retained.push({ path: versionRelative, reason: 'not-empty' });
+          continue;
+        }
+        throw error;
+      }
+    }
+  }
+
+  removed.sort(compareStableText);
+  retained.sort((left, right) => compareStableText(left.path, right.path));
+  return { removed, retained };
+}
 
 async function readStageMarker(markerPath, observedInfo) {
   if (observedInfo.size > MAX_STAGE_MARKER_BYTES) return null;
@@ -102,6 +264,8 @@ export async function recoverResourceStore(options = {}) {
     root,
     withResourceStoreLock,
     maxAgeMs = DEFAULT_MAX_AGE_MS,
+    orphanVersionMaxAgeMs = DEFAULT_MAX_AGE_MS,
+    getCurrentInventory,
     now = Date.now(),
     signal,
   } = options;
@@ -114,6 +278,12 @@ export async function recoverResourceStore(options = {}) {
   }
   if (!Number.isSafeInteger(maxAgeMs) || maxAgeMs < 0) {
     throw new RangeError('Staging recovery age must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(orphanVersionMaxAgeMs) || orphanVersionMaxAgeMs < 0) {
+    throw new RangeError('Orphan version recovery age must be a non-negative safe integer');
+  }
+  if (getCurrentInventory !== undefined && typeof getCurrentInventory !== 'function') {
+    throw new TypeError('getCurrentInventory must be a function when empty-version recovery is enabled');
   }
   if (!Number.isSafeInteger(now) || now < 0) {
     throw new RangeError('Recovery clock must be a non-negative safe integer');
@@ -131,19 +301,36 @@ export async function recoverResourceStore(options = {}) {
     try {
       storeInfo = await lstat(storePath);
     } catch (error) {
-      if (error.code === 'ENOENT') return { removed: [], retained: [] };
+      if (error.code === 'ENOENT') return emptyRecoveryResult();
       throw error;
     }
     if (storeInfo.isSymbolicLink() || !storeInfo.isDirectory()) {
       throw new TypeError('Resource store directory must be a real directory');
     }
 
+    // Read and validate the complete ownership inventory before any recovery
+    // mutation. Without this reader, staging cleanup remains available but
+    // immutable-version pruning is deliberately disabled.
+    const referencedVersions = typeof getCurrentInventory === 'function'
+      ? referencedVersionDirectories(await getCurrentInventory())
+      : null;
+
     const stagingPath = join(storePath, STAGING_DIRECTORY);
     let stagingInfo;
     try {
       stagingInfo = await lstat(stagingPath);
     } catch (error) {
-      if (error.code === 'ENOENT') return { removed: [], retained: [] };
+      if (error.code === 'ENOENT') {
+        if (referencedVersions === null) return emptyRecoveryResult();
+        const versionResult = await recoverEmptyVersionDirectories(
+          canonicalRoot, referencedVersions, orphanVersionMaxAgeMs, now, signal,
+        );
+        return {
+          ...emptyRecoveryResult(),
+          removedVersionDirectories: versionResult.removed,
+          retainedVersionDirectories: versionResult.retained,
+        };
+      }
       throw error;
     }
     if (stagingInfo.isSymbolicLink() || !stagingInfo.isDirectory()) {
@@ -208,6 +395,16 @@ export async function recoverResourceStore(options = {}) {
 
     removed.sort(compareStableText);
     retained.sort((a, b) => compareStableText(a.name, b.name));
-    return { removed, retained };
+    const versionResult = referencedVersions === null
+      ? { removed: [], retained: [] }
+      : await recoverEmptyVersionDirectories(
+          canonicalRoot, referencedVersions, orphanVersionMaxAgeMs, now, signal,
+        );
+    return {
+      removed,
+      retained,
+      removedVersionDirectories: versionResult.removed,
+      retainedVersionDirectories: versionResult.retained,
+    };
   });
 }
