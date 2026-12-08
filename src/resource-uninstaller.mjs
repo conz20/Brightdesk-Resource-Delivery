@@ -10,6 +10,7 @@ const MANAGED_STORE_PREFIX = '.brightdesk-resource-store/versions/';
 const HASHED_SEGMENT_PATTERN = /^[a-f0-9]{64}$/;
 const CONSUMER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
+const UNINSTALL_PLANS = new WeakSet();
 
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -158,7 +159,13 @@ export function planResourceUninstall(consumerId, inventory, options = {}) {
   if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1) {
     throw new RangeError('Maximum managed file size must be a positive safe integer');
   }
-  return buildPlan(consumerId, validateInventory(inventory, maxFileBytes));
+  const plan = buildPlan(consumerId, validateInventory(inventory, maxFileBytes));
+  UNINSTALL_PLANS.add(plan);
+  return plan;
+}
+
+export function isResourceUninstallPlan(value) {
+  return Boolean(value && typeof value === 'object' && UNINSTALL_PLANS.has(value));
 }
 
 async function inspectManagedFile(root, resource, maxFileBytes) {
@@ -218,10 +225,8 @@ async function inspectManagedFile(root, resource, maxFileBytes) {
  * limited to exact digest-matching regular files inside the managed root.
  */
 export async function uninstallResources(plan, options = {}) {
-  if (!plan || typeof plan !== 'object' || Array.isArray(plan) ||
-      plan.schemaVersion !== 1 || typeof plan.consumerId !== 'string' ||
-      !plan.inventory || typeof plan.inventory !== 'object') {
-    throw new TypeError('A valid resource uninstall plan is required');
+  if (!isResourceUninstallPlan(plan)) {
+    throw new TypeError('An uninstall plan must be returned by planResourceUninstall');
   }
   const consumerId = validateConsumerId(plan.consumerId);
   const {
