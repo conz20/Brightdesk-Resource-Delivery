@@ -254,7 +254,7 @@ export async function uninstallResources(plan, options = {}) {
   const {
     root,
     getCurrentInventory,
-    withInventoryLock,
+    withResourceStoreLock,
     authorizeResourceRemoval,
     persistInventory,
     maxFileBytes = DEFAULT_MAX_FILE_BYTES,
@@ -267,8 +267,8 @@ export async function uninstallResources(plan, options = {}) {
   if (typeof getCurrentInventory !== 'function') {
     throw new TypeError('A getCurrentInventory callback is required to prevent stale uninstall plans');
   }
-  if (typeof withInventoryLock !== 'function') {
-    throw new TypeError('A cross-process withInventoryLock callback is required for safe shared-resource uninstall');
+  if (typeof withResourceStoreLock !== 'function') {
+    throw new TypeError('A cross-process withResourceStoreLock callback is required for safe shared-resource uninstall');
   }
   if (typeof persistInventory !== 'function') {
     throw new TypeError('A durable persistInventory callback is required');
@@ -289,7 +289,7 @@ export async function uninstallResources(plan, options = {}) {
   // A product-wide, cross-process lock must cover the inventory read, physical
   // removal and inventory commit. This prevents another consumer claiming a
   // shared resource after the dry-run but before deletion.
-  return withInventoryLock(async () => {
+  return withResourceStoreLock(async () => {
     if (signal?.aborted) throw signal.reason ?? new Error('Uninstall aborted');
     const currentInventory = validateInventory(await getCurrentInventory(), maxFileBytes);
     const currentFingerprint = fingerprintResourceInventory(currentInventory);
