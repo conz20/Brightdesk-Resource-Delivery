@@ -11,7 +11,7 @@ const MARKER_FILE = '.brightdesk-stage.json';
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_STAGE_MARKER_BYTES = 4 * 1024;
 const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
-const HASH_PATTERN = /^[a-f0-9]{64}$/;
+const HASH_PATTERN = /^[a-f0-9]{64}$/i;
 const CONSUMER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 function compareStableText(left, right) {
