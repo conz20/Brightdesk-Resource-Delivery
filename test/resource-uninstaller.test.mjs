@@ -384,3 +384,35 @@ test('recovers safely when inventory persistence fails after an approved file de
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test('does not report uninstall success until the inventory commit is visible, and supports retry', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-no-commit-'));
+  let current = inventory(record());
+  try {
+    await mkdir(join(root, record().path, '..'), { recursive: true });
+    await writeFile(join(root, record().path), bytes);
+    const plan = planResourceUninstall('brightdesk-pages', current);
+    const noCommit = {
+      root,
+      getCurrentInventory: async () => current,
+      withResourceStoreLock: async operation => operation(),
+      authorizeResourceRemoval: async () => true,
+      persistInventory: async () => {},
+    };
+
+    await assert.rejects(uninstallResources(plan, noCommit), /inventory.*persist|persist.*inventory|read-back/i);
+    await assert.rejects(readFile(join(root, record().path)), { code: 'ENOENT' });
+    assert.equal(current.resources.length, 1);
+
+    const retry = await uninstallResources(plan, {
+      ...noCommit,
+      persistInventory: async next => { current = next; },
+    });
+    assert.deepEqual(retry.removed, []);
+    assert.deepEqual(retry.alreadyAbsent, ['dictionary-en-AU']);
+    assert.deepEqual(current.resources, []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
