@@ -336,3 +336,25 @@ test('does not remove a recently created empty immutable-version directory', asy
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('does not prune empty version directories without a current inventory reader', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-no-inventory-'));
+  try {
+    const now = Date.now();
+    const orphan = managedVersionDirectory(root, 'unknown-owner', '1.0.0');
+    await mkdir(orphan, { recursive: true });
+    const oldTime = new Date(now - 2 * 24 * 60 * 60 * 1000);
+    await utimes(orphan, oldTime, oldTime);
+    const result = await recoverResourceStore({
+      root,
+      withResourceStoreLock: withLock,
+      orphanVersionMaxAgeMs: 0,
+      now,
+    });
+    assert.deepEqual(result.removedVersionDirectories, []);
+    assert.deepEqual(result.retainedVersionDirectories, []);
+    assert.deepEqual(await readdir(orphan), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
