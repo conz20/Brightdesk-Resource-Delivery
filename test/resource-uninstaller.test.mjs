@@ -27,6 +27,7 @@ const runUninstall = (plan, currentInventory, options) => uninstallResources(pla
   ...options,
   getCurrentInventory: async () => currentInventory,
   withInventoryLock: async operation => operation(),
+  authorizeResourceRemoval: async () => true,
 });
 let persisted;
 let persistedExpected;
@@ -219,4 +220,29 @@ test('rejects an inventory record with a missing managed path cleanly', () => {
   assert.throws(() => planResourceUninstall('brightdesk-pages', inventory(
     record({ path: null }),
   )), /managed path.*string|version store/i);
+});
+
+test('requires fresh resource-owner approval before physically removing a managed file', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  persisted = undefined;
+  try {
+    await mkdir(join(root, record().path, '..'), { recursive: true });
+    await writeFile(join(root, record().path), bytes);
+    const starting = inventory(record());
+    const plan = planResourceUninstall('brightdesk-pages', starting);
+    const result = await runUninstall(plan, starting, {
+      root,
+      persistInventory: persist,
+      authorizeResourceRemoval: async () => false,
+    });
+    assert.deepEqual(result.removed, []);
+    assert.deepEqual(result.conflicts, [{
+      id: 'dictionary-en-AU',
+      reason: 'owner-approval-not-confirmed',
+    }]);
+    assert.equal(persisted.resources.length, 1);
+    assert.deepEqual(await readFile(join(root, record().path)), bytes);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
