@@ -36,7 +36,7 @@ Resource Delivery does not use symlinks as active pointers and does not overwrit
 - No automatic deletion of resources absent from a manifest.
 - No built-in persistent inventory adapter; each product supplies one and must make it atomic and concurrency-safe.
 - No automated cleanup of unreferenced version folders or stale staging folders yet.
-- Crash recovery, power-loss behavior, disk-full behavior, symlink/reparse-point race handling and rename semantics need cross-platform qualification.
+- Crash recovery, power-loss behavior, disk-full behavior, symlink/reparse-point race handling and hard-link creation semantics need cross-platform qualification.
 - No direct integration with Fonts, Localization, Voice, Suite or any product.
 
 These are release gates, not assumptions. A passing local test run does not replace exact-head CI and platform/security review.
