@@ -1,7 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, lstat, mkdir, mkdtemp, realpath, rename, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { downloadResource } from './resource-downloader.mjs';
 import { validateResource } from './resource-manifest.mjs';
 import { planResourceUpdate } from './resource-update-plan.mjs';
@@ -419,6 +419,7 @@ export async function updateResources(plan, options = {}) {
   if (!Array.isArray(allowedOrigins) || allowedOrigins.length === 0) throw new TypeError('An explicit approved-origin list is required');
   if (!Number.isSafeInteger(maxResourceBytes) || maxResourceBytes < 1) throw new RangeError('Maximum resource size must be a positive safe integer');
   const currentInventory = validateInventory(inventory ?? { schemaVersion: 1, resources: [] }, maxResourceBytes);
+  if (options.signal?.aborted) throw options.signal.reason ?? new Error('Resource update aborted');
   if (plan.currentSequence !== currentInventory.manifestSequence ||
       (plan.currentManifestSha256 ?? null) !== currentInventory.manifestSha256) {
     throw new Error('Resource update plan is stale; reload inventory and plan again');
@@ -477,6 +478,7 @@ export async function updateResources(plan, options = {}) {
     nextInventory.manifestSequence = plan.sequence;
     nextInventory.manifestSha256 = plan.manifestSha256.toLowerCase();
   }
+  if (options.signal?.aborted) throw options.signal.reason ?? new Error('Resource update aborted');
   const finalInventory = validateInventory(nextInventory, maxResourceBytes);
   await persistNextInventory(finalInventory, persistInventory, currentInventory);
 
