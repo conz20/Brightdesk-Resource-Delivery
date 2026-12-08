@@ -68,10 +68,10 @@ The safe uninstall flow is:
 1. Load the current trusted inventory.
 2. Call `planResourceUninstall(consumerId, inventory)` and show the exact dry-run result before execution.
 3. Acquire the shared cross-process resource-inventory lock.
-4. Call `uninstallResources(plan, { root, getCurrentInventory, withInventoryLock, persistInventory })`.
+4. Call `uninstallResources(plan, { root, getCurrentInventory, withInventoryLock, authorizeResourceRemoval, persistInventory })`. The owner-provided `authorizeResourceRemoval(resource)` callback must independently confirm the exact resource is approved for physical removal; return `true` only when approved.
 5. Under that lock, the API reloads the current inventory and rejects the plan if any consumer claim or ownership record changed after the dry-run.
 6. It releases the requesting consumer's claim. It deletes an individual file only when it is the final consumer, the owner approved removal, the exact managed version-store path is valid, the file is regular, and the current size and SHA-256 still match the inventory.
-7. Keep modified files, missing/unknown ownership, symlinks, Windows reparse points and filesystem conflicts untouched and report them. Empty directories are retained.
+7. Keep modified files, missing/unknown ownership, symlinks, Windows reparse points, owner-denied deletions and filesystem conflicts untouched and report them. Empty directories are retained.
 
 The `withInventoryLock(operation)` adapter must hold one process-safe lock shared by every product using that resource store for the complete callback duration. Its `getCurrentInventory()` and `persistInventory(nextInventory, expectedState)` operations must use the same locked storage. An in-memory mutex in one process is not enough.
 
