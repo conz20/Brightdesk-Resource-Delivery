@@ -201,6 +201,7 @@ export async function recoverResourceStore(options = {}) {
         retained.push({ name: entry.name, reason: 'unsafe-entry' });
         continue;
       }
+      if (signal?.aborted) throw signal.reason ?? new Error('Resource recovery aborted');
       await rm(stagePath, { recursive: true, force: false });
       removed.push(entry.name);
     }
