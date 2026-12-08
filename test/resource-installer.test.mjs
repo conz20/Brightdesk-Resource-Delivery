@@ -38,17 +38,23 @@ const stateFromInventory = inventory => ({
     sha256: item.sha256,
   })),
 });
-const options = (root, inventory, persistInventory, fetchImpl) => ({
-  root,
-  consumerId: 'brightdesk-pages',
-  inventory,
-  getCurrentInventory: async () => inventory,
-  withResourceStoreLock: async operation => operation(),
-  persistInventory,
-  allowedOrigins: [origin],
-  maxResourceBytes: 1024,
-  fetchImpl,
-});
+const options = (root, inventory, persistInventory, fetchImpl) => {
+  let currentInventory = inventory;
+  return {
+    root,
+    consumerId: 'brightdesk-pages',
+    inventory,
+    getCurrentInventory: async () => currentInventory,
+    withResourceStoreLock: async operation => operation(),
+    persistInventory: async (nextInventory, expectedState) => {
+      await persistInventory(nextInventory, expectedState);
+      currentInventory = nextInventory;
+    },
+    allowedOrigins: [origin],
+    maxResourceBytes: 1024,
+    fetchImpl,
+  };
+};
 const responseFor = (content) => new Response(Buffer.from(content), { status: 200 });
 
 test('installs a verified resource immutably and ignores consumer-supplied removal approval', async () => {
