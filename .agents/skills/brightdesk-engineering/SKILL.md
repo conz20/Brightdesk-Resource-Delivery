@@ -7,7 +7,7 @@ description: Use for code, documentation, configuration, workflow, security, pri
 
 Before changing anything:
 
-1. Read the repository root `AGENTS.md`, the nearest local `AGENTS.md`, and the relevant README. Follow the most specific current owner-approved instructions.
+1. Read the relevant README and any repository-root or nearest local `AGENTS.md` files that exist. Follow the most specific current owner-approved instructions.
 2. Load the applicable canonical companion procedure:
    - `.github/skills/brightdesk-safe-github-change/SKILL.md` — GitHub changes and pull requests.
    - `.github/skills/code-review/SKILL.md` — code reviews.
