@@ -45,14 +45,14 @@ The filesystem code assumes the designated resource root and inventory are not w
 - Resource uninstall operates only from an explicit inventory; it does not scan folders to guess ownership. Uninstall plan objects are privately branded by the dry-run planner so copied or reconstructed objects are rejected.
 - Inventory paths are restricted to `.brightdesk-resource-store/versions/<sha256(NFC-lowercase(resource.id))>/<sha256(NFC(resource.version))>/<logicalPath>`. The ID hash uses NFC-normalised lowercase text; the version hash uses NFC-normalised text. Both hash segments must match the inventory ID/version, and the physical suffix must exactly equal the separately validated logical path.
 - A product releases only its own consumer claim. Shared resources are not physically deleted while another consumer remains.
-- Physical removal requires the final consumer claim and explicit `ownerApprovedRemoval: true`.
+- Physical removal requires the final consumer claim, `ownerApprovedRemoval: true` in the trusted inventory, and a fresh owner-provided `authorizeResourceRemoval(resource)` callback returning exactly `true` during the locked execution. The inventory flag alone does not authorize deletion.
 - A dry-run plan is generated before removal.
 - Before unlinking, every path component is checked with filesystem metadata; links and non-directory components are rejected.
 - The target must be a regular file with the exact inventory size and SHA-256. The opened file's device/inode is compared with the path metadata, and the path is checked again before unlink.
 - Only individually verified files are unlinked. The uninstaller never recursively deletes a directory.
 - The uninstaller re-reads the complete inventory under a required cross-process lock and rejects a stale plan if ownership claims have changed since dry-run.
 - Inventory persistence receives the expected complete inventory fingerprint and prior manifest sequence/digest.
-- A missing file is treated idempotently. Modified files and filesystem conflicts remain in the inventory and are reported.
+- A missing file is treated idempotently. Modified files, owner-denied deletions and filesystem conflicts remain in the inventory and are reported.
 
 ## Known limitations — not production-ready
 
