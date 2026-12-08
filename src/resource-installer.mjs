@@ -85,6 +85,11 @@ function validateInventory(inventory, maxBytes) {
       size: validated.size,
       sha256: validated.sha256,
     }, { allowedOrigins: [RESOURCE_ORIGIN], maxBytes });
+    if (managedSegments[2] !== hashSegment(validated.id) ||
+        managedSegments[3] !== hashSegment(validated.version) ||
+        managedSegments.slice(4).join('/') !== record.logicalPath) {
+      throw new TypeError('Inventory path hashes and logical path must match the resource identity');
+    }
     const id = validated.id.normalize('NFC').toLowerCase();
     const path = validated.path.normalize('NFC').toLowerCase();
     if (ids.has(id)) throw new Error(`Duplicate inventory resource identifier: ${validated.id}`);
@@ -303,6 +308,12 @@ async function applyResourceBatch(resources, currentInventory, options) {
       maxBytes: maxResourceBytes,
     });
     const previous = byId.get(validated.id.toLowerCase());
+    if (previous && previous.version === validated.version && (
+        previous.logicalPath !== validated.path ||
+        previous.size !== validated.size ||
+        previous.sha256.toLowerCase() !== validated.sha256.toLowerCase())) {
+      throw new Error(`Resource ${validated.id} version ${validated.version} is immutable; publish a new version for changed content`);
+    }
     const changesExistingPayload = previous && (
       previous.version !== validated.version ||
       previous.logicalPath !== validated.path ||
