@@ -21,15 +21,22 @@ const record = (overrides = {}) => ({
   ...overrides,
 });
 const inventory = (...resources) => ({ schemaVersion: 1, resources });
-const persist = async (next) => { persisted = next; };
+const persist = async (next, expected) => { persisted = next; persistedExpected = expected; };
+const runUninstall = (plan, currentInventory, options) => uninstallResources(plan, {
+  ...options,
+  getCurrentInventory: async () => currentInventory,
+  withInventoryLock: async operation => operation(),
+});
 let persisted;
+let persistedExpected;
 
 test('creates an exact dry-run plan without changing files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
   try {
     await mkdir(join(root, record().path, '..'), { recursive: true });
     await writeFile(join(root, record().path), bytes);
-    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
+    const starting = inventory(record());
+    const plan = planResourceUninstall('brightdesk-pages', starting);
     assert.deepEqual(plan.delete.map(item => item.id), ['dictionary-en-AU']);
     assert.deepEqual(plan.releaseOnly, []);
     assert.deepEqual(await readFile(join(root, record().path)), bytes);
@@ -48,7 +55,7 @@ test('preserves a shared resource and releases only the requesting consumer clai
     const plan = planResourceUninstall('brightdesk-pages', starting);
     assert.deepEqual(plan.delete, []);
     assert.deepEqual(plan.releaseOnly.map(item => item.id), ['dictionary-en-AU']);
-    const result = await uninstallResources(plan, { root, persistInventory: persist });
+    const result = await runUninstall(plan, starting, { root, persistInventory: persist });
     assert.deepEqual(result.removed, []);
     assert.deepEqual(result.preserved, ['dictionary-en-AU']);
     assert.deepEqual(persisted.resources[0].consumers, ['brightdesk-sheets']);
@@ -129,8 +136,9 @@ test('requires a durable inventory persistence callback before uninstalling', as
   try {
     await mkdir(join(root, record().path, '..'), { recursive: true });
     await writeFile(join(root, record().path), bytes);
-    const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
-    await assert.rejects(uninstallResources(plan, { root }), /persistInventory/i);
+    const starting = inventory(record());
+    const plan = planResourceUninstall('brightdesk-pages', starting);
+    await assert.rejects(runUninstall(plan, starting, { root }), /persistInventory/i);
     assert.deepEqual(await readFile(join(root, record().path)), bytes);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -144,4 +152,21 @@ test('keeps an owner-controlled resource when physical removal is not approved',
   assert.deepEqual(plan.delete, []);
   assert.deepEqual(plan.releaseOnly, []);
   assert.deepEqual(plan.retainByOwner.map(item => item.id), ['dictionary-en-AU']);
+});
+
+test('refuses a stale dry-run when another consumer has since claimed the resource', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
+  persisted = undefined;
+  try {
+    await mkdir(join(root, record().path, '..'), { recursive: true });
+    await writeFile(join(root, record().path), bytes);
+    const reviewed = inventory(record());
+    const plan = planResourceUninstall('brightdesk-pages', reviewed);
+    const current = inventory(record({ consumers: ['brightdesk-pages', 'brightdesk-sheets'] }));
+    await assert.rejects(runUninstall(plan, current, { root, persistInventory: persist }), /stale/i);
+    assert.equal(persisted, undefined);
+    assert.deepEqual(await readFile(join(root, record().path)), bytes);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
