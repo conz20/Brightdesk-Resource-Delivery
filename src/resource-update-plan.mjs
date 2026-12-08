@@ -75,7 +75,8 @@ function validateState(state, maxBytes) {
  * planner never deletes resources or changes the supplied state.
  */
 export function isResourceUpdatePlan(value) {
-  return Boolean(value && typeof value === 'object' && RESOURCE_UPDATE_PLANS.has(value));
+  return Boolean(value && typeof value === 'object' && RESOURCE_UPDATE_PLANS.has(value) &&
+    typeof value.expiresAt === 'string' && Date.now() < Date.parse(value.expiresAt));
 }
 
 export function planResourceUpdate(currentState, verifiedManifest, options = {}) {
@@ -167,6 +168,7 @@ export function planResourceUpdate(currentState, verifiedManifest, options = {})
     currentManifestSha256: current.manifestSha256,
     sequence: verifiedManifest.sequence,
     manifestSha256: verifiedManifest.manifestSha256.toLowerCase(),
+    expiresAt: verifiedManifest.manifest.expiresAt,
     install,
     update,
     unchanged,
