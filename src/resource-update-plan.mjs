@@ -161,6 +161,7 @@ export function planResourceUpdate(currentState, verifiedManifest, options = {})
     install,
     update,
     unchanged,
+    verifiedResources: desired,
     removalCandidates,
     // Deletion is intentionally never automatic during update planning.
     remove: [],
