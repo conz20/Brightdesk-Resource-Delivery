@@ -139,7 +139,7 @@ test('does not update the active inventory when any resource in a batch fails', 
   let persisted = false;
   try {
     const plan = planResourceUpdate(
-      { sequence: 0, manifestSha256: null, resources: [] },
+      stateFromInventory(emptyInventory()),
       manifest(resources, 1),
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
@@ -196,7 +196,7 @@ test('rejects an update plan object that was copied or reconstructed by the call
   let persisted = false;
   try {
     const plan = planResourceUpdate(
-      { sequence: 0, manifestSha256: null, resources: [] },
+      stateFromInventory(emptyInventory()),
       manifest(resources, 1),
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
@@ -246,7 +246,7 @@ test('rechecks signed-manifest expiry after downloads and before inventory activ
       now: clock,
     });
     const plan = planResourceUpdate(
-      { sequence: 0, manifestSha256: null, resources: [] },
+      stateFromInventory(emptyInventory()),
       verified,
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
@@ -268,7 +268,7 @@ test('rejects duplicate resource IDs in a selected install batch', async () => {
   let persisted = false;
   try {
     const plan = planResourceUpdate(
-      { sequence: 0, manifestSha256: null, resources: [] },
+      stateFromInventory(emptyInventory()),
       manifest([resource], 1),
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
@@ -374,7 +374,7 @@ test('does not claim an unchanged resource whose stored bytes fail integrity ver
     await mkdir(join(root, managedPath, '..'), { recursive: true });
     await writeFile(join(root, managedPath), Buffer.from('tampered bytes'));
     const plan = planResourceUpdate(
-      { sequence: 1, manifestSha256: verified.manifestSha256, resources: [resource] },
+      stateFromInventory(inventory),
       verified,
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
