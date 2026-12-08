@@ -103,7 +103,7 @@ test('applies a multi-resource update with one inventory activation after every 
     );
     const result = await updateResources(plan, {
       ...options(root, inventory, async value => { persisted = value; }, async url => {
-        const id = url.pathname.split('/').pop().replace('.bin', '');
+        const id = new URL(url).pathname.split('/').pop().replace('.bin', '');
         return responseFor(id === 'language-en-AU' ? 'language bytes' : 'font bytes');
       }),
     });
@@ -129,7 +129,7 @@ test('does not update the active inventory when any resource in a batch fails', 
     );
     await assert.rejects(updateResources(plan, {
       ...options(root, emptyInventory(), async () => { persisted = true; }, async url => {
-        if (url.pathname.includes('second')) return responseFor('tampered');
+        if (new URL(url).pathname.includes('second')) return responseFor('tampered');
         return responseFor('first bytes');
       }),
     }), /size|SHA-256/i);
