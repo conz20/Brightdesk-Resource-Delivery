@@ -9,7 +9,7 @@
   },
   "scripts": {
     "check:node": "node -e \"if (process.version !== 'v26.14.0') { console.error('Expected Node.js v26.14.0; found ' + process.version); process.exit(1); }\"",
-    "check": "node --check src/index.mjs && node --check src/resource-manifest.mjs && node --check src/resource-downloader.mjs && node --check src/signed-manifest.mjs && node --check src/resource-update-plan.mjs && node --check src/resource-uninstaller.mjs && node --check src/resource-installer.mjs && node --check src/resource-inventory-fingerprint.mjs",
+    "check": "node --check src/index.mjs && node --check src/resource-manifest.mjs && node --check src/resource-downloader.mjs && node --check src/signed-manifest.mjs && node --check src/resource-update-plan.mjs && node --check src/resource-uninstaller.mjs && node --check src/resource-installer.mjs && node --check src/resource-inventory-fingerprint.mjs && node --check src/resource-recovery.mjs",
     "test": "node --test",
     "verify": "npm run check:node && npm run check && npm test"
   },
@@ -21,6 +21,7 @@
     "./resource-update-plan": "./src/resource-update-plan.mjs",
     "./resource-uninstaller": "./src/resource-uninstaller.mjs",
     "./resource-installer": "./src/resource-installer.mjs",
-    "./resource-inventory-fingerprint": "./src/resource-inventory-fingerprint.mjs"
+    "./resource-inventory-fingerprint": "./src/resource-inventory-fingerprint.mjs",
+    "./resource-recovery": "./src/resource-recovery.mjs"
   }
 }
