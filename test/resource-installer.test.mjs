@@ -149,7 +149,7 @@ test('requires explicit approval before replacing a resource still claimed by an
     resources: [{
       id: old.id,
       version: old.version,
-      path: '.brightdesk-resource-store/versions/old/old/packs/shared-resource.bin',
+      path: `.brightdesk-resource-store/versions/${'a'.repeat(64)}/${'b'.repeat(64)}/packs/shared-resource.bin`,
       logicalPath: old.path,
       size: old.size,
       sha256: old.sha256,
