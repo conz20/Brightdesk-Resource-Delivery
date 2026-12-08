@@ -183,7 +183,7 @@ test('requires explicit approval before replacing a resource still claimed by an
     );
     await assert.rejects(updateResources(plan, {
       ...options(root, currentInventory, async () => { persisted = true; }, async () => responseFor('new bytes')),
-    }), /shared resource|allowSharedUpdate/i);
+    }), /authorizeSharedUpdate/i);
     assert.equal(persisted, false);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -626,6 +626,192 @@ test('rejects a caller-reconstructed signed manifest before touching the resourc
     }), /verified|signature|manifest/i);
     assert.equal(fetched, false);
     assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test('rejects the legacy shared-update boolean instead of treating it as owner approval', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const old = descriptor('shared-boolean-check', 'old bytes');
+  const inventory = {
+    schemaVersion: 1,
+    manifestSequence: 1,
+    manifestSha256: 'd'.repeat(64),
+    resources: [{
+      id: old.id,
+      version: old.version,
+      path: `.brightdesk-resource-store/versions/${hashSegment(old.id)}/${hashSegment(old.version)}/${old.path}`,
+      logicalPath: old.path,
+      size: old.size,
+      sha256: old.sha256,
+      consumers: ['brightdesk-pages', 'brightdesk-sheets'],
+      ownerApprovedRemoval: false,
+    }],
+  };
+  const next = descriptor(old.id, 'new bytes', { version: '2.0.0' });
+  let fetched = false;
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(stateFromInventory(inventory), manifest([next], 2), {
+      allowedOrigins: [origin],
+      maxResourceBytes: 1024,
+    });
+    await assert.rejects(updateResources(plan, {
+      ...options(root, inventory, async () => { persisted = true; }, async () => {
+        fetched = true;
+        return responseFor('new bytes');
+      }),
+      allowSharedUpdate: true,
+    }), /allowSharedUpdate.*not supported|authorizeSharedUpdate/i);
+    assert.equal(fetched, false);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('requires the resource owner to approve the exact shared update', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const old = descriptor('shared-owner-denied', 'old bytes');
+  const inventory = {
+    schemaVersion: 1,
+    manifestSequence: 1,
+    manifestSha256: 'd'.repeat(64),
+    resources: [{
+      id: old.id,
+      version: old.version,
+      path: `.brightdesk-resource-store/versions/${hashSegment(old.id)}/${hashSegment(old.version)}/${old.path}`,
+      logicalPath: old.path,
+      size: old.size,
+      sha256: old.sha256,
+      consumers: ['brightdesk-pages', 'brightdesk-sheets'],
+      ownerApprovedRemoval: false,
+    }],
+  };
+  const next = descriptor(old.id, 'new bytes', { version: '2.0.0' });
+  let request;
+  let fetched = false;
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(stateFromInventory(inventory), manifest([next], 2), {
+      allowedOrigins: [origin],
+      maxResourceBytes: 1024,
+    });
+    await assert.rejects(updateResources(plan, {
+      ...options(root, inventory, async () => { persisted = true; }, async () => {
+        fetched = true;
+        return responseFor('new bytes');
+      }),
+      authorizeSharedUpdate: async approval => {
+        request = approval;
+        return false;
+      },
+    }), /owner.*approve|not approved|authorization denied/i);
+    assert.equal(request.resource.id, old.id);
+    assert.deepEqual(request.affectedConsumers, ['brightdesk-sheets']);
+    assert.equal(request.requestingConsumerId, 'brightdesk-pages');
+    assert.deepEqual(request.previousRecord.consumers, ['brightdesk-pages', 'brightdesk-sheets']);
+    assert.equal(fetched, false);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('updates a shared resource only after resource-owner approval and resets old-version removal approval', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const old = descriptor('shared-owner-approved', 'old bytes');
+  const inventory = {
+    schemaVersion: 1,
+    manifestSequence: 1,
+    manifestSha256: 'd'.repeat(64),
+    resources: [{
+      id: old.id,
+      version: old.version,
+      path: `.brightdesk-resource-store/versions/${hashSegment(old.id)}/${hashSegment(old.version)}/${old.path}`,
+      logicalPath: old.path,
+      size: old.size,
+      sha256: old.sha256,
+      consumers: ['brightdesk-pages', 'brightdesk-sheets'],
+      ownerApprovedRemoval: true,
+    }],
+  };
+  const next = descriptor(old.id, 'new bytes', { version: '2.0.0' });
+  let persisted;
+  let approvalCount = 0;
+  try {
+    const plan = planResourceUpdate(stateFromInventory(inventory), manifest([next], 2), {
+      allowedOrigins: [origin],
+      maxResourceBytes: 1024,
+    });
+    const result = await updateResources(plan, {
+      ...options(root, inventory, async value => { persisted = value; }, async () => responseFor('new bytes')),
+      authorizeSharedUpdate: async approval => {
+        approvalCount += 1;
+        assert.equal(approval.resource.version, '2.0.0');
+        assert.equal(approval.previousRecord.version, '1.0.0');
+        return true;
+      },
+    });
+    assert.equal(approvalCount, 1);
+    assert.equal(result.installed.length, 1);
+    assert.deepEqual(persisted.resources[0].consumers, ['brightdesk-pages', 'brightdesk-sheets']);
+    assert.equal(persisted.resources[0].version, '2.0.0');
+    assert.equal(persisted.resources[0].ownerApprovedRemoval, false);
+    await readFile(join(root, persisted.resources[0].path));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('does not mark a full manifest accepted when an update processes only a selected subset', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const inventory = emptyInventory();
+  const selected = descriptor('partial-selected', 'selected bytes');
+  const omitted = descriptor('partial-omitted', 'omitted bytes');
+  let fetched = false;
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(stateFromInventory(inventory), manifest([selected, omitted], 1), {
+      allowedOrigins: [origin],
+      maxResourceBytes: 1024,
+    });
+    await assert.rejects(updateResources(plan, {
+      ...options(root, inventory, async () => { persisted = true; }, async () => {
+        fetched = true;
+        return responseFor('selected bytes');
+      }),
+      resourceIds: [selected.id],
+    }), /partial.*manifest|advanceManifestState.*false/i);
+    assert.equal(fetched, false);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('supports a deliberate partial update without advancing the accepted manifest sequence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const inventory = emptyInventory();
+  const selected = descriptor('partial-without-advance', 'selected bytes');
+  const omitted = descriptor('still-pending-resource', 'pending bytes');
+  let persisted;
+  try {
+    const plan = planResourceUpdate(stateFromInventory(inventory), manifest([selected, omitted], 1), {
+      allowedOrigins: [origin],
+      maxResourceBytes: 1024,
+    });
+    const result = await updateResources(plan, {
+      ...options(root, inventory, async value => { persisted = value; }, async url => responseFor('selected bytes')),
+      resourceIds: [selected.id],
+      advanceManifestState: false,
+    });
+    assert.equal(persisted.manifestSequence, 0);
+    assert.equal(persisted.resources.length, 1);
+    assert.equal(persisted.resources[0].id, selected.id);
+    assert.deepEqual(result.installed.map(item => item.id), [selected.id]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
