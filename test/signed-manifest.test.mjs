@@ -87,10 +87,10 @@ test('rejects invalid UTF-8 even when the exact bytes have a valid signature', (
 
 test('rejects expired and not-yet-valid manifests', () => {
   assert.throws(() => verifySignedManifest(signed(document({
-    expiresAt: '2026-11-29T11:59:59.000Z',
+    expiresAt: new Date(now - 1000).toISOString(),
   }))), /expired/i);
   assert.throws(() => verifySignedManifest(signed(document({
-    issuedAt: '2026-11-29T12:06:00.000Z',
+    issuedAt: new Date(now + 6 * 60 * 1000).toISOString(),
   }))), /future/i);
 });
 
