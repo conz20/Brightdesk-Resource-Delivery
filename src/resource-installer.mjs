@@ -13,6 +13,10 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 const STORE_DIRECTORY = '.brightdesk-resource-store';
 const MANAGED_STORE_PREFIX = '.brightdesk-resource-store/versions/';
 
+function compareStableText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -352,7 +356,7 @@ async function applyResourceBatch(resources, currentInventory, options) {
     if (existingIndex >= 0) nextInventory.resources[existingIndex] = nextRecord;
     else nextInventory.resources.push(nextRecord);
   }
-  nextInventory.resources.sort((a, b) => a.id.localeCompare(b.id));
+  nextInventory.resources.sort((a, b) => compareStableText(a.id, b.id));
   return { canonicalRoot, nextInventory, stagedResults };
 }
 
