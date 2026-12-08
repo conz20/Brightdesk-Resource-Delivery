@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { downloadResource } from './resource-downloader.mjs';
 import { validateResource } from './resource-manifest.mjs';
 import { isResourceUpdatePlan, planResourceUpdate } from './resource-update-plan.mjs';
+import { fingerprintResourceInventory } from './resource-inventory-fingerprint.mjs';
 
 const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
 const DEFAULT_MAX_RESOURCE_BYTES = 50 * 1024 * 1024;
