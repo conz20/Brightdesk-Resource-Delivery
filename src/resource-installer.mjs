@@ -89,8 +89,8 @@ function validateInventory(inventory, maxBytes) {
       size: validated.size,
       sha256: validated.sha256,
     }, { allowedOrigins: [RESOURCE_ORIGIN], maxBytes });
-    if (managedSegments[2] !== hashSegment(validated.id) ||
-        managedSegments[3] !== hashSegment(validated.version) ||
+    if (managedSegments[2] !== resourceIdSegment(validated.id) ||
+        managedSegments[3] !== resourceVersionSegment(validated.version) ||
         managedSegments.slice(4).join('/') !== record.logicalPath) {
       throw new TypeError('Inventory path hashes and logical path must match the resource identity');
     }
@@ -120,12 +120,20 @@ function hashSegment(value) {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
+function resourceIdSegment(value) {
+  return hashSegment(value.normalize('NFC').toLowerCase());
+}
+
+function resourceVersionSegment(value) {
+  return hashSegment(value.normalize('NFC'));
+}
+
 function versionDirectory(resource) {
   return join(
     STORE_DIRECTORY,
     'versions',
-    hashSegment(resource.id),
-    hashSegment(resource.version),
+    resourceIdSegment(resource.id),
+    resourceVersionSegment(resource.version),
   );
 }
 
