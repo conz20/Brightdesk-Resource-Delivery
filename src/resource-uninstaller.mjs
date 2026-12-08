@@ -16,6 +16,10 @@ const CONSUMER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 const UNINSTALL_PLANS = new WeakSet();
 
+function compareStableText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     for (const child of Object.values(value)) deepFreeze(child);
@@ -142,7 +146,7 @@ function buildPlan(consumerId, validatedInventory) {
       retainByOwner.push(record);
     }
   }
-  const sortById = (a, b) => a.id.localeCompare(b.id);
+  const sortById = (a, b) => compareStableText(a.id, b.id);
   delete.sort(sortById);
   releaseOnly.sort(sortById);
   retainByOwner.sort(sortById);
@@ -337,7 +341,7 @@ export async function uninstallResources(plan, options = {}) {
       removed: removed.sort(),
       alreadyAbsent: alreadyAbsent.sort(),
       preserved: preserved.sort(),
-      conflicts: conflicts.sort((a, b) => a.id.localeCompare(b.id)),
+      conflicts: conflicts.sort((a, b) => compareStableText(a.id, b.id)),
       inventory: nextInventory,
     });
   });
