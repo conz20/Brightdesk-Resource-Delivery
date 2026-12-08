@@ -67,6 +67,38 @@ test('does not remove staging folders without a valid ownership marker', async (
   }
 });
 
+
+test('retains oversized staging markers instead of reading unbounded metadata', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-'));
+  try {
+    const now = Date.now();
+    const stage = await makeStage(root, 'resource-oversized-marker', new Date(now - 60_000).toISOString());
+    const marker = {
+      schemaVersion: 1,
+      resourceId: 'dictionary-en-AU',
+      version: '1.0.0',
+      createdAt: new Date(now - 60_000).toISOString(),
+    };
+    const oversized = JSON.stringify(marker) + ' '.repeat(8_192);
+    await writeFile(join(stage, '.brightdesk-stage.json'), oversized, { mode: 0o600 });
+
+    const result = await recoverResourceStore({
+      root,
+      withResourceStoreLock: withLock,
+      maxAgeMs: 0,
+      now,
+    });
+
+    assert.deepEqual(result.removed, []);
+    assert.deepEqual(result.retained, [
+      { name: 'resource-oversized-marker', reason: 'invalid-marker' },
+    ]);
+    await readFile(join(stage, 'payload.download'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('does not follow or remove symlinked staging entries', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-'));
   const outside = await mkdtemp(join(tmpdir(), 'brightdesk-recovery-outside-'));
