@@ -46,7 +46,7 @@ This repository does not install, update or uninstall Pages, Sheets, Decks, Note
 
 ## Development
 
-Requirements: Node.js 24.22.3.
+Requirements: Node.js 26.14.0.
 
 Run node --version and npm run verify from a checkout. There are no runtime or development package dependencies. The verify script enforces the exact runtime, checks syntax for all modules and runs the Node built-in test suite. Previous runner-allocation failures occurred before any Actions job steps executed. Do not treat a test suite as passing unless its exact-head run is recorded.
 
