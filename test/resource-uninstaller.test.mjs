@@ -205,3 +205,12 @@ test('rejects a physical managed path whose suffix differs from its recorded log
     record({ path: managedPath.replace('dictionary.bin', 'different.bin') }),
   )), /logicalPath|match/i);
 });
+
+test('accepts case-normalized resource IDs only with the canonical hashed directory', () => {
+  const upper = record({
+    id: 'Dictionary-en-AU',
+    path: `.brightdesk-resource-store/versions/${hashSegment('dictionary-en-au')}/${hashSegment('1.0.0')}/resources/dictionary.bin`,
+  });
+  const plan = planResourceUninstall('brightdesk-pages', inventory(upper));
+  assert.deepEqual(plan.delete.map(item => item.id), ['Dictionary-en-AU']);
+});
