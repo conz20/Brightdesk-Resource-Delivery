@@ -42,6 +42,9 @@ The filesystem code assumes the designated resource root and inventory are not w
 - A single-resource install requires the shared resource-store lock and reloads the full inventory under that lock before any download. The current inventory fingerprint must still match the plan.
 - A consuming product cannot set `ownerApprovedRemoval` during installation. New resource entries default to owner approval `false`; an existing value is preserved from trusted inventory.
 - A batch update stages all changed resources before calling the inventory adapter once to activate the new resource set.
+- Updating a resource claimed by other products requires a resource-owner `authorizeSharedUpdate(approvalRequest)` callback that returns exactly `true` for each changed shared resource. A consumer-supplied boolean cannot bypass this authorization.
+- A partial `resourceIds` update cannot advance the accepted manifest sequence/digest. The updater requires `advanceManifestState: false` until every planned install, update and unchanged entry is included.
+- A new resource version does not inherit the previous version's `ownerApprovedRemoval` value; the new record resets it to `false`.
 - The inventory adapter receives expected prior manifest sequence, manifest digest and full inventory digest for atomic compare-and-swap.
 
 ### Uninstall and ownership
