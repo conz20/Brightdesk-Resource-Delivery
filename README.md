@@ -8,7 +8,7 @@ Shared, secure resource downloading, installation, updating and ownership-checke
 
 This is private engineering infrastructure, not an eleventh Brightdesk product. It manages approved, non-customer-content resources such as language packs, approved fonts and other owner-approved payloads.
 
-- **Resource Delivery:** signed-manifest verification, approved-origin transport, bounded downloads, integrity checks, immutable resource storage, update planning/application and ownership-checked resource cleanup.
+- **Resource Delivery:** signed-manifest verification, approved-origin transport, bounded downloads, integrity checks, immutable resource storage, update planning/application and ownership-checked resource cleanup. Resource IDs use NFC-normalised lowercase identity for version-directory hashing, preventing case/Unicode path mismatches.
 - **Brightdesk-Suite and the ten products:** own desktop application installers, application updaters, application uninstallers, release UX, channels, version policy and platform packaging.
 - **Brightdesk-Localization:** owns language catalogues, locale metadata, translations, dictionaries, provenance and licensing.
 - **Brightdesk-Fonts:** owns the font catalogue, binaries, provenance and licensing.
