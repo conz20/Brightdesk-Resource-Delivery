@@ -93,6 +93,12 @@ test('keeps modified files and reports an integrity conflict', async () => {
   }
 });
 
+test('rejects arbitrary customer-document paths even when they are relative', () => {
+  assert.throws(() => planResourceUninstall('brightdesk-pages', inventory(
+    record({ path: 'documents/customer-notes.txt', logicalPath: 'documents/customer-notes.txt' }),
+  )), /version store/i);
+});
+
 test('rejects path traversal in trusted inventory records', () => {
   assert.throws(() => planResourceUninstall('brightdesk-pages', inventory(
     record({ path: '../customer-document.txt' }),
@@ -121,7 +127,7 @@ test('refuses to follow a symlinked directory during removal', async () => {
 test('requires a durable inventory persistence callback before uninstalling', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-uninstall-'));
   try {
-    await mkdir(join(root, 'resources'));
+    await mkdir(join(root, record().path, '..'), { recursive: true });
     await writeFile(join(root, record().path), bytes);
     const plan = planResourceUninstall('brightdesk-pages', inventory(record()));
     await assert.rejects(uninstallResources(plan, { root }), /persistInventory/i);
