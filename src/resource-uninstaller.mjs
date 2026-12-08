@@ -7,6 +7,10 @@ import { fingerprintResourceInventory } from './resource-inventory-fingerprint.m
 const RESOURCE_ORIGIN = 'https://resource-delivery.invalid';
 const DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MANAGED_STORE_PREFIX = '.brightdesk-resource-store/versions/';
+
+function hashSegment(value) {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
 const HASHED_SEGMENT_PATTERN = /^[a-f0-9]{64}$/;
 const CONSUMER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
@@ -98,6 +102,11 @@ function validateInventory(inventory, maxFileBytes) {
       size: validated.size,
       sha256: validated.sha256,
     }, { allowedOrigins: ['https://resource-delivery.invalid'], maxBytes: maxFileBytes });
+    if (managedSegments[2] !== hashSegment(validated.id) ||
+        managedSegments[3] !== hashSegment(validated.version) ||
+        managedSegments.slice(4).join('/') !== record.logicalPath) {
+      throw new TypeError('Managed path hashes and logical path must match resource identity');
+    }
     const id = validated.id.normalize('NFC').toLowerCase();
     const path = validated.path.normalize('NFC').toLowerCase();
     if (ids.has(id)) throw new Error(`Duplicate managed resource identifier: ${validated.id}`);
