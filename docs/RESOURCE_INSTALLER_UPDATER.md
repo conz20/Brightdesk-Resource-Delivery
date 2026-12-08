@@ -74,7 +74,8 @@ The `verifiedManifest` input must be the result of `verifySignedManifest`, not c
 
 - Acquires the same cross-product resource-store lock used by installation, updating and uninstall.
 - Removes only old directories under `.brightdesk-resource-store/staging/` whose installer-created `.brightdesk-stage.json` marker is valid and older than the configured age (24 hours by default).
-- Retains recent, unknown, unmarked, malformed, symlinked and otherwise unsafe entries.
+- Reads at most 4 KiB of marker metadata. The marker is opened without following a symbolic link where the platform supports that flag, and the opened file's identity, size and modification metadata are checked before and after the bounded read.
+- Retains recent, unknown, unmarked, malformed, oversized, changed-during-read, symlinked and otherwise unsafe entries.
 - Does not scan, infer ownership of, or delete unreferenced immutable version directories. Those may remain after a batch fails and require a separately designed, inventory-aware cleanup process.
 
 The recovery helper is conservative staging cleanup, not complete orphan-version recovery or proof of crash/power-loss safety. It still needs exact-runtime and Windows/macOS/Linux qualification.
