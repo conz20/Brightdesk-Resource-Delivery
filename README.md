@@ -12,13 +12,13 @@ This is private engineering infrastructure, not an eleventh Brightdesk product.
 
 ## Ownership boundaries
 
-- **Resource Delivery:** transport, origin allowlisting, descriptor validation, bounded downloads, integrity verification, temporary files and installation.
+- **Resource Delivery:** approved-resource transport, origin allowlisting, descriptor and signature verification, bounded downloads, safe staging, resource installation, resource update planning, activation and recovery. It does not install or update the Brightdesk desktop applications.
 - **Brightdesk Fonts:** font catalogue, font binaries, source provenance and licence/redistribution decisions.
 - **Brightdesk Engine:** local language-processing engine and runtime APIs; it must not become a network client.
 - **Brightdesk Suite and products:** user settings, product-specific resource selection, status messages and integration.
 - **Brightdesk-Services:** optional experimental owner-operated infrastructure; never a required customer runtime dependency.
 
-The downloader does not approve a resource merely because its metadata is valid. The owning repository must supply a reviewed descriptor and an exact list of approved origins.
+The downloader does not approve a resource merely because its metadata is valid. The owning repository must supply a reviewed descriptor and an exact list of approved origins. The planned installer and updater responsibilities, safety rules, API direction and acceptance tests are defined in [Resource installer and updater contract](docs/RESOURCE_INSTALLER_UPDATER.md). These installer/updater APIs are a design target and are not yet implemented.
 
 ## Security model
 
@@ -37,7 +37,7 @@ The downloader does not approve a resource merely because its metadata is valid.
 - No arbitrary third-party URL input, telemetry, advertising, accounts, cloud storage, customer document upload or remote AI.
 - Installed resources must remain usable offline.
 
-The verifier does not distribute or rotate trusted public keys. Consumers must persist the latest accepted sequence and the SHA-256 digest returned as `manifestSha256`, then provide both as `minimumSequence` and `minimumManifestSha256` on each verification. Passing `minimumSequence: 0` on every call disables effective rollback protection. The current implementation is an initial security foundation, not a complete production installer. See the [Node.js runtime pin](docs/RUNTIME_PIN.md), [security policy](SECURITY.md), [signed manifest format](docs/SIGNED_MANIFESTS.md), [resource descriptor contract](docs/RESOURCE_DESCRIPTOR.md), [security and threat model](docs/SECURITY.md), [architecture](docs/ARCHITECTURE.md), [consumer integration contract](docs/INTEGRATION.md), the [CI runner blocker and zero-paid fallback](docs/CI_RUNNER_BLOCKER.md), and the [RuntimeFilesDownloader reference review](docs/REFERENCE_REVIEW.md).
+The verifier does not distribute or rotate trusted public keys. Consumers must persist the latest accepted sequence and the SHA-256 digest returned as `manifestSha256`, then provide both as `minimumSequence` and `minimumManifestSha256` on each verification. Passing `minimumSequence: 0` on every call disables effective rollback protection. The current implementation is an initial security foundation, not a complete production installer or resource updater. See the [Node.js runtime pin](docs/RUNTIME_PIN.md), [security policy](SECURITY.md), [signed manifest format](docs/SIGNED_MANIFESTS.md), [resource descriptor contract](docs/RESOURCE_DESCRIPTOR.md), [security and threat model](docs/SECURITY.md), [architecture](docs/ARCHITECTURE.md), [consumer integration contract](docs/INTEGRATION.md), the [CI runner blocker and zero-paid fallback](docs/CI_RUNNER_BLOCKER.md), and the [RuntimeFilesDownloader reference review](docs/REFERENCE_REVIEW.md).
 
 ## Development
 
