@@ -1,10 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { open, lstat, mkdir, realpath, rename, rm } from 'node:fs/promises';
+import { open, lstat, mkdir, realpath, link, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { validateResource, resolveResourcePath } from './resource-manifest.mjs';
 
 async function prepareDestination(destination, resourcePath) {
   await mkdir(destination, { recursive: true });
+  const destinationInfo = await lstat(destination);
+  if (destinationInfo.isSymbolicLink() || !destinationInfo.isDirectory()) {
+    throw new Error('Resource destination root must be a real directory, not a symbolic link');
+  }
   const root = await realpath(destination);
   const target = resolveResourcePath(root, resourcePath);
   const segments = resourcePath.split('/');
@@ -32,10 +36,16 @@ async function prepareDestination(destination, resourcePath) {
     if (!existing.isFile()) {
       throw new Error('Resource target already exists and is not a regular file');
     }
+    throw new Error('Resource target already exists; refusing to replace it');
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
   return target;
+}
+
+async function discardResponseBody(response) {
+  if (!response?.body || typeof response.body.cancel !== 'function') return;
+  await response.body.cancel().catch(() => {});
 }
 
 export async function downloadResource(resource, options = {}) {
@@ -65,15 +75,28 @@ export async function downloadResource(resource, options = {}) {
       method: 'GET',
       redirect: 'manual',
       signal,
-      headers: { 'Accept': 'application/octet-stream' },
+      headers: {
+        'Accept': 'application/octet-stream',
+        'Accept-Encoding': 'identity',
+      },
     });
     if (response.status >= 300 && response.status < 400) {
+      await discardResponseBody(response);
       throw new Error('Resource redirects are not permitted');
     }
-    if (!response.ok) throw new Error(`Resource request failed with HTTP ${response.status}`);
+    if (response.status !== 200) {
+      await discardResponseBody(response);
+      throw new Error(`Resource request failed with HTTP ${response.status}; expected HTTP 200`);
+    }
+    const contentEncoding = response.headers.get('content-encoding');
+    if (contentEncoding && contentEncoding.trim().toLowerCase() !== 'identity') {
+      await discardResponseBody(response);
+      throw new Error('Encoded resource responses are not permitted; expected identity Content-Encoding');
+    }
     const declaredLength = response.headers.get('content-length');
     if (declaredLength !== null &&
         (declaredLength.length === 0 || /[^0-9]/.test(declaredLength) || BigInt(declaredLength) !== BigInt(approved.size))) {
+      await discardResponseBody(response);
       throw new Error('Resource content length does not match the manifest');
     }
     if (!response.body) throw new Error('Resource response has no body');
@@ -100,21 +123,21 @@ export async function downloadResource(resource, options = {}) {
     await file.sync();
     await file.close();
     file = undefined;
+    if (signal?.aborted) throw signal.reason ?? new Error('Download aborted');
 
-    // Check again immediately before installation. A hostile local process with
-    // write access to this directory can still race filesystem path checks;
-    // callers must use an application-owned destination directory.
+    // link() creates the final name atomically without replacing an existing
+    // file, including one created by another process during the download.
+    // The temporary file and target are in the same directory/filesystem.
     try {
-      const existing = await lstat(target);
-      if (existing.isSymbolicLink() || !existing.isFile()) {
-        throw new Error('Resource target changed to an unsafe filesystem object');
-      }
+      await link(temporary, target);
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      if (error.code === 'EEXIST') {
+        throw new Error('Resource target already exists; refusing to replace it', { cause: error });
+      }
+      throw error;
     }
-
-    await rename(temporary, target);
     installed = true;
+    await rm(temporary, { force: true }).catch(() => {});
     return Object.freeze({ path: target, bytesWritten: received, sha256: approved.sha256 });
   } finally {
     if (file) await file.close().catch(() => {});
