@@ -605,6 +605,13 @@ async function updateResourcesLocked(plan, options = {}) {
   const finalInventory = validateInventory(nextInventory, maxResourceBytes);
   await persistNextInventory(finalInventory, persistInventory, currentInventory);
 
+  // A callback returning without committing must not be reported as success.
+  // The caller already holds the shared store lock across this read-back.
+  const persistedInventory = validateInventory(await options.getCurrentInventory(), maxResourceBytes);
+  if (fingerprintResourceInventory(persistedInventory) !== fingerprintResourceInventory(finalInventory)) {
+    throw new Error('Resource inventory persistence did not commit the expected state; read-back does not match');
+  }
+
   return {
     installed: stagedResults.map(item => ({
       id: item.resource.id,
