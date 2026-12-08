@@ -254,11 +254,15 @@ function parseStageMarker(text) {
 }
 
 /**
- * Remove only old installer-created staging directories that carry a valid
- * transaction marker. The caller's cross-process resource-store lock must be
- * shared with every install, update, uninstall and recovery operation.
+ * Remove old installer-created staging directories with valid transaction
+ * markers. When a complete inventory reader is supplied, also remove old,
+ * empty immutable-version directories that are not referenced by that
+ * inventory. Version pruning uses non-recursive rmdir and never deletes files.
+ * The caller's cross-process resource-store lock must be shared with every
+ * install, update, uninstall and recovery operation.
  *
- * Unknown, malformed, recent and symlinked entries are intentionally retained.
+ * Unknown, malformed, recent, referenced, non-empty and symlinked entries
+ * are intentionally retained.
  */
 export async function recoverResourceStore(options = {}) {
   const {
