@@ -42,8 +42,8 @@ The filesystem code assumes the designated resource root and inventory are not w
 
 ### Uninstall and ownership
 
-- Resource uninstall operates only from an explicit inventory; it does not scan folders to guess ownership.
-- Inventory paths are restricted to the hashed Resource Delivery version-store prefix and include a separate validated logical path.
+- Resource uninstall operates only from an explicit inventory; it does not scan folders to guess ownership. Uninstall plan objects are privately branded by the dry-run planner so copied or reconstructed objects are rejected.
+- Inventory paths are restricted to `.brightdesk-resource-store/versions/<sha256(resource.id)>/<sha256(resource.version)>/<logicalPath>`. Both hash segments must match the inventory ID/version, and the physical suffix must exactly equal the separately validated logical path.
 - A product releases only its own consumer claim. Shared resources are not physically deleted while another consumer remains.
 - Physical removal requires the final consumer claim and explicit `ownerApprovedRemoval: true`.
 - A dry-run plan is generated before removal.
