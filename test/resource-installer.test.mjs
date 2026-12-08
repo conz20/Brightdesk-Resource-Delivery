@@ -333,3 +333,77 @@ test('requires the immutable version path hashes and logical path to match inven
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('does not claim an unchanged resource whose installed payload is missing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('missing-active-resource', 'expected bytes');
+  const verified = manifest([resource], 1);
+  const inventory = {
+    schemaVersion: 1,
+    manifestSequence: 1,
+    manifestSha256: verified.manifestSha256,
+    resources: [{
+      id: resource.id,
+      version: resource.version,
+      path: `.brightdesk-resource-store/versions/${hashSegment(resource.id)}/${hashSegment(resource.version)}/${resource.path}`,
+      logicalPath: resource.path,
+      size: resource.size,
+      sha256: resource.sha256,
+      consumers: ['brightdesk-pages'],
+      ownerApprovedRemoval: false,
+    }],
+  };
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(
+      { sequence: 1, manifestSha256: verified.manifestSha256, resources: [resource] },
+      verified,
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    assert.deepEqual(plan.unchanged.map(item => item.id), [resource.id]);
+    await assert.rejects(updateResources(plan, {
+      ...options(root, inventory, async () => { persisted = true; }, async () => responseFor('expected bytes')),
+    }), /does not exist|not found|missing/i);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('does not claim an unchanged resource whose stored bytes fail integrity verification', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('corrupt-active-resource', 'expected bytes');
+  const verified = manifest([resource], 1);
+  const managedPath = `.brightdesk-resource-store/versions/${hashSegment(resource.id)}/${hashSegment(resource.version)}/${resource.path}`;
+  const inventory = {
+    schemaVersion: 1,
+    manifestSequence: 1,
+    manifestSha256: verified.manifestSha256,
+    resources: [{
+      id: resource.id,
+      version: resource.version,
+      path: managedPath,
+      logicalPath: resource.path,
+      size: resource.size,
+      sha256: resource.sha256,
+      consumers: ['brightdesk-pages'],
+      ownerApprovedRemoval: false,
+    }],
+  };
+  let persisted = false;
+  try {
+    await mkdir(join(root, managedPath, '..'), { recursive: true });
+    await writeFile(join(root, managedPath), Buffer.from('tampered bytes'));
+    const plan = planResourceUpdate(
+      { sequence: 1, manifestSha256: verified.manifestSha256, resources: [resource] },
+      verified,
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    await assert.rejects(updateResources(plan, {
+      ...options(root, inventory, async () => { persisted = true; }, async () => responseFor('expected bytes')),
+    }), /SHA-256|does not match/i);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
