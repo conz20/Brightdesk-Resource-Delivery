@@ -102,3 +102,11 @@ test('rejects a previously verified manifest after its expiry time', () => {
   });
   assert.throws(() => planResourceUpdate(currentState, expired, options), /expired|verifySignedManifest/i);
 });
+
+test('rejects changed content or install paths under an unchanged resource version', () => {
+  const unchangedVersion = makeVerifiedManifest([
+    descriptor('same'),
+    descriptor('change', { version: '1.0.0', sha256: 'c'.repeat(64) }),
+  ], { sequence: 11 });
+  assert.throws(() => planResourceUpdate(currentState, unchangedVersion, options), /immutable|new version/i);
+});
