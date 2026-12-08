@@ -51,7 +51,7 @@ const options = (root, inventory, persistInventory, fetchImpl) => ({
 });
 const responseFor = (content) => new Response(Buffer.from(content), { status: 200 });
 
-test('installs a verified resource into an immutable versioned path and persists its ownership', async () => {
+test('installs a verified resource immutably and ignores consumer-supplied removal approval', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
   const resource = descriptor('dictionary-en-AU', 'approved dictionary');
   let persisted;
@@ -509,22 +509,6 @@ test('requires a cross-product lock and a fresh inventory reader for updates', a
   }
 });
 
-
-test('does not allow a consuming product to approve resource removal during install', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
-  const resource = descriptor('owner-policy-check', 'approved resource');
-  let persisted;
-  try {
-    await installResource(resource, {
-      ...options(root, emptyInventory(), async value => { persisted = value; }, async () => responseFor('approved resource')),
-      verifiedManifest: manifest([resource]),
-      ownerApprovedRemoval: true,
-    });
-    assert.equal(persisted.resources[0].ownerApprovedRemoval, false);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
 
 test('rejects a stale installer inventory before downloading the resource', async () => {
   const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
