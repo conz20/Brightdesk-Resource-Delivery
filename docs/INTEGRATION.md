@@ -61,9 +61,11 @@ The caller must use an application-owned destination that untrusted local proces
 3. Call `planResourceUpdate(currentState, verifiedManifest, { allowedOrigins, maxResourceBytes })`.
 4. Review its deterministic `install`, `update`, `unchanged` and `removalCandidates` lists. A missing manifest entry is a removal candidate only; it is never deleted by update.
 5. Call `updateResources(plan, options)` to acquire the shared store lock, re-read the inventory, confirm its complete fingerprint still matches the plan, stage all changed resources and atomically persist the new inventory. The supplied `persistInventory` adapter must be concurrency-safe.
-6. Provide `allowSharedUpdate: true` only after the owning resource team and every affected consumer have approved replacing a version that other products currently claim.
+6. For any update that changes a resource claimed by another product, provide `authorizeSharedUpdate(approvalRequest)`. The callback receives `resource`, `previousRecord`, `requestingConsumerId` and `affectedConsumers`; return exactly `true` only after the resource owner has approved the exact change and the affected products have been considered. A boolean `allowSharedUpdate` is rejected.
 
 `updateResources` accepts only an update-plan object created by `planResourceUpdate`; a copied or caller-reconstructed object is rejected. Plans are also rejected once their signed manifest expires.
+
+When using `resourceIds` to apply only part of the plan, `advanceManifestState` must be `false`. The updater rejects a partial selection that would otherwise advance the accepted manifest sequence/digest. The accepted sequence advances only when all install, update and unchanged entries in the plan are included.
 
 ## Install one resource
 
@@ -73,7 +75,7 @@ A single-resource install does not advance the accepted manifest sequence for a 
 
 The installer also requires the same cross-process `withResourceStoreLock(operation)` and `getCurrentInventory()` adapters used by every consumer of the shared store. Supply the inventory snapshot used to create the install plan; while holding the lock, Resource Delivery reloads the inventory and rejects the request before downloading if its complete fingerprint has changed. The consumer must supply `persistInventory(nextInventory, expectedState)` as a durable atomic compare-and-swap operation.
 
-The install call cannot grant `ownerApprovedRemoval`. New resources are recorded with that flag set to `false`; an existing trusted inventory value is preserved. Only the resource owner's separate approval process may set that flag. Publishing a new immutable version uses a no-clobber hard link from the staging directory; an existing target is never overwritten.
+The install call cannot grant `ownerApprovedRemoval`. New resources are recorded with that flag set to `false`; an existing trusted inventory value is preserved only while the same version remains installed. A new version starts with removal approval reset to `false`. Only the resource owner's separate approval process may set that flag. Publishing a new immutable version uses a no-clobber hard link from the staging directory; an existing target is never overwritten.
 
 ## Resource uninstall
 
