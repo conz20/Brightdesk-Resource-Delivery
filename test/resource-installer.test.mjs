@@ -170,3 +170,43 @@ test('requires explicit approval before replacing a resource still claimed by an
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('rejects an update plan object that was copied or reconstructed by the caller', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resources = [descriptor('first', 'first bytes')];
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(
+      { sequence: 0, manifestSha256: null, resources: [] },
+      manifest(resources, 1),
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    await assert.rejects(updateResources({ ...plan }, {
+      ...options(root, emptyInventory(), async () => { persisted = true; }, async () => responseFor('first bytes')),
+    }), /planResourceUpdate/i);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('installs only the explicitly selected resource from a larger verified manifest', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const selected = descriptor('selected', 'selected bytes');
+  const other = descriptor('other', 'other bytes');
+  let persisted;
+  try {
+    const verified = manifest([selected, other], 1);
+    const result = await installResource(selected, {
+      ...options(root, emptyInventory(), async value => { persisted = value; }, async url =>
+        responseFor(new URL(url).pathname.includes('/selected.bin') ? 'selected bytes' : 'other bytes')),
+      verifiedManifest: verified,
+    });
+    assert.equal(result.id, 'selected');
+    assert.deepEqual(persisted.resources.map(item => item.id), ['selected']);
+    await readFile(join(root, result.path));
+    await assert.rejects(readFile(join(root, '.brightdesk-resource-store', 'versions', 'not-created')));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
