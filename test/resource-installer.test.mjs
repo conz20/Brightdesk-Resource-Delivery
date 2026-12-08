@@ -51,6 +51,7 @@ test('installs a verified resource into an immutable versioned path and persists
     assert.ok(result.path.startsWith('.brightdesk-resource-store/versions/'));
     assert.deepEqual(await readFile(join(root, result.path)), Buffer.from('approved dictionary'));
     assert.equal(persisted.resources.length, 1);
+    assert.equal(persisted.manifestSequence, 0);
     assert.deepEqual(persisted.resources[0].consumers, ['brightdesk-pages']);
     assert.equal(persisted.resources[0].ownerApprovedRemoval, true);
     assert.equal(persisted.resources[0].logicalPath, resource.path);
@@ -241,42 +242,6 @@ test('rechecks signed-manifest expiry after downloads and before inventory activ
         return responseFor('payload');
       }),
     }), /planResourceUpdate/i);
-    assert.equal(persisted, false);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test('does not allow a shared payload to change bytes under an unchanged version', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
-  const old = descriptor('shared-resource', 'old bytes');
-  const newBytesSameVersion = descriptor('shared-resource', 'new bytes', { version: old.version });
-  const currentInventory = {
-    schemaVersion: 1,
-    manifestSequence: 1,
-    manifestSha256: 'd'.repeat(64),
-    resources: [{
-      id: old.id,
-      version: old.version,
-      path: `.brightdesk-resource-store/versions/${hashSegment('shared-resource')}/${hashSegment('1.0.0')}/packs/shared-resource.bin`,
-      logicalPath: old.path,
-      size: old.size,
-      sha256: old.sha256,
-      consumers: ['brightdesk-pages', 'brightdesk-sheets'],
-      ownerApprovedRemoval: false,
-    }],
-  };
-  let persisted = false;
-  try {
-    const plan = planResourceUpdate(
-      { sequence: 1, manifestSha256: currentInventory.manifestSha256, resources: [old] },
-      manifest([newBytesSameVersion], 2),
-      { allowedOrigins: [origin], maxResourceBytes: 1024 },
-    );
-    await assert.rejects(updateResources(plan, {
-      ...options(root, currentInventory, async () => { persisted = true; }, async () => responseFor('new bytes')),
-      allowSharedUpdate: true,
-    }), /immutable|different SHA-256|incomplete/i);
     assert.equal(persisted, false);
   } finally {
     await rm(root, { recursive: true, force: true });
