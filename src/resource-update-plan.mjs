@@ -20,7 +20,9 @@ function assertObject(value, label) {
 
 function validateStoredResource(resource, maxBytes, label) {
   assertObject(resource, label);
-  const url = typeof resource.url === 'string' ? resource.url : `${RESOURCE_ORIGIN}/stored-resource`;
+  // Previously installed resources may have come from an origin that is no longer approved.
+  // Validate their stored identity/path/integrity fields without re-authorizing their old URL.
+  const url = `${RESOURCE_ORIGIN}/stored-resource`;
   const validated = validateResource({
     id: resource.id,
     version: resource.version,
@@ -29,7 +31,7 @@ function validateStoredResource(resource, maxBytes, label) {
     size: resource.size,
     sha256: resource.sha256,
   }, {
-    allowedOrigins: [RESOURCE_ORIGIN, ...(url.startsWith(RESOURCE_ORIGIN + '/') ? [] : [])],
+    allowedOrigins: [RESOURCE_ORIGIN],
     maxBytes,
   });
   return validated;
