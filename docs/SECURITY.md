@@ -21,6 +21,7 @@ The filesystem code assumes the designated resource root and inventory are not w
 ### Manifest and plan trust
 
 - Exact manifest bytes are verified with Ed25519 against a caller-supplied trusted public-key map before JSON parsing.
+- Duplicate JSON object keys, including escaped spellings that decode to the same property name, are rejected before parsing to prevent ambiguous signed-manifest interpretation.
 - Key ID, schema version, canonical UTC issue/expiry timestamps and maximum validity period are checked.
 - Rollback state is the accepted sequence plus SHA-256 digest of the exact accepted manifest bytes. Lower sequences are rejected; equal sequences require an identical digest.
 - Verified result objects are tracked privately by the verifier. A plain caller-created object cannot be passed to the update planner as a verified manifest.
