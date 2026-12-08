@@ -36,7 +36,7 @@ Resource Delivery does not use symlinks as active pointers and does not overwrit
 - No application binary install/update/uninstall operations.
 - No automatic deletion of resources absent from a manifest.
 - No built-in persistent inventory adapter; each product supplies one and must make it atomic and concurrency-safe.
-- No automated cleanup of unreferenced version folders or stale staging folders yet.
+- Recovery removes old staging folders only when their installer marker is valid. With the complete current inventory reader under the shared lock, it may also remove old, empty, unreferenced immutable-version leaf directories using non-recursive `rmdir`. It retains non-empty payload directories and disables version pruning without the reader; native filesystem and crash-recovery qualification remains outstanding.
 - Crash recovery, power-loss behavior, disk-full behavior, symlink/reparse-point race handling and hard-link creation semantics need cross-platform qualification.
 - No direct integration with Fonts, Localization, Voice, Suite or any product.
 

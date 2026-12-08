@@ -60,7 +60,7 @@ Do not integrate or release this package to customer applications until:
 1. The full suite passes on the exact pinned Node.js runtime at the exact PR head.
 2. Windows, macOS and Linux filesystem, link/reparse-point, replacement, cancellation, permission, disk-full and crash tests pass.
 3. The product-provided inventory adapter is implemented, durable, atomic and concurrency-safe.
-4. Marker-backed staging recovery and idempotent interrupted-uninstall handling are implemented in the first draft, but exact-runtime and cross-platform verification remain outstanding. Unreferenced immutable version directories are not automatically removed.
+4. Marker-backed staging recovery, idempotent interrupted-uninstall handling and conservative orphan-version cleanup are implemented in the draft. With the complete current inventory reader under the shared lock, recovery may remove only old, empty unreferenced version directories; without that reader, version pruning is disabled. Non-empty payload directories are never recursively deleted. Exact-runtime, native filesystem, crash and power-loss qualification remain outstanding.
 5. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery are approved.
 6. Resource owners approve provenance, licences and redistribution terms.
 7. One low-risk consumer integrates the package with offline, rollback and restart tests.
