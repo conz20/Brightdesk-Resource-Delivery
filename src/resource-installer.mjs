@@ -509,6 +509,9 @@ export async function updateResources(plan, options = {}) {
     nextInventory.manifestSha256 = plan.manifestSha256.toLowerCase();
   }
   if (options.signal?.aborted) throw options.signal.reason ?? new Error('Resource update aborted');
+  if (!isResourceUpdatePlan(plan)) {
+    throw new Error('Signed resource manifest expired before the inventory activation point');
+  }
   const finalInventory = validateInventory(nextInventory, maxResourceBytes);
   await persistNextInventory(finalInventory, persistInventory, currentInventory);
 
