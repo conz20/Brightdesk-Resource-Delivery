@@ -26,10 +26,24 @@ const descriptor = (id, content, overrides = {}) => {
 };
 const manifest = (resources, sequence = 1, options = {}) => makeVerifiedManifest(resources, { sequence, ...options });
 const emptyInventory = () => ({ schemaVersion: 1, manifestSequence: 0, manifestSha256: null, resources: [] });
+const stateFromInventory = inventory => ({
+  sequence: inventory.manifestSequence,
+  manifestSha256: inventory.manifestSha256,
+  inventorySha256: fingerprintResourceInventory(inventory),
+  resources: inventory.resources.map(item => ({
+    id: item.id,
+    version: item.version,
+    path: item.logicalPath,
+    size: item.size,
+    sha256: item.sha256,
+  })),
+});
 const options = (root, inventory, persistInventory, fetchImpl) => ({
   root,
   consumerId: 'brightdesk-pages',
   inventory,
+  getCurrentInventory: async () => inventory,
+  withResourceStoreLock: async operation => operation(),
   persistInventory,
   allowedOrigins: [origin],
   maxResourceBytes: 1024,
@@ -98,7 +112,7 @@ test('applies a multi-resource update with one inventory activation after every 
   let expectedState;
   try {
     const plan = planResourceUpdate(
-      { sequence: 0, manifestSha256: null, resources: [] },
+      stateFromInventory(inventory),
       manifest(resources, 1),
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
@@ -163,7 +177,7 @@ test('requires explicit approval before replacing a resource still claimed by an
   let persisted = false;
   try {
     const plan = planResourceUpdate(
-      { sequence: 1, manifestSha256: currentInventory.manifestSha256, resources: [old] },
+      stateFromInventory(currentInventory),
       manifest([next], 2),
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
@@ -321,7 +335,7 @@ test('does not claim an unchanged resource whose installed payload is missing', 
   let persisted = false;
   try {
     const plan = planResourceUpdate(
-      { sequence: 1, manifestSha256: verified.manifestSha256, resources: [resource] },
+      stateFromInventory(inventory),
       verified,
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
@@ -417,7 +431,7 @@ test('matches composed and decomposed Unicode resource IDs consistently with the
     await mkdir(join(root, storedPath, '..'), { recursive: true });
     await writeFile(join(root, storedPath), Buffer.from('unicode resource bytes'));
     const plan = planResourceUpdate(
-      { sequence: 1, manifestSha256: verified.manifestSha256, resources: [composed] },
+      stateFromInventory(inventory),
       verified,
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
