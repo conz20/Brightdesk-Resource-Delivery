@@ -39,7 +39,7 @@ These are capabilities present in the proposed PR branch, not in `main`. The con
 
 The earlier feature-branch commit `d7be68d4d7740a8039073e3327dd08789ea2e80a` passed the exact `npm run verify` command with Node.js 26.14.0 on all three GitHub-hosted platforms: Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon). See [Brightdesk-Assets validation run 48051157295](https://github.com/conz20/Brightdesk-Assets/actions/runs/48051157295).
 
-The current PR head is `a4b29f34e1ab12b0a94805205f8fed442f156498`. It includes later signed-manifest and recovery hardening changes and **has not yet passed exact-head hosted verification**. The private Quality workflow skips draft PRs; that skipped run is not a test pass.
+The current PR head is `21f570307f312c6ab5e985416f20b3ac48f37da8`. It includes later signed-manifest and recovery hardening changes and **has not yet passed exact-head hosted verification**. The private Quality workflow skips draft PRs; that skipped run is not a test pass.
 
 The earlier successful run proves the checks completed for its exact commit only. It does not verify later commits or establish production readiness.
 
