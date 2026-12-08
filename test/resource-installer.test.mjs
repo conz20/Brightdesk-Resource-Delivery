@@ -372,3 +372,21 @@ test('does not claim an unchanged resource whose stored bytes fail integrity ver
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('uses normalized resource IDs for immutable version directory identity', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const lower = descriptor('dictionary-en-au', 'shared bytes');
+  const upper = descriptor('Dictionary-en-AU', 'shared bytes');
+  let persisted;
+  try {
+    const verified = manifest([upper], 1);
+    const result = await installResource(upper, {
+      ...options(root, emptyInventory(), async value => { persisted = value; }, async () => responseFor('shared bytes')),
+      verifiedManifest: verified,
+    });
+    assert.equal(result.id, upper.id);
+    assert.equal(persisted.resources[0].path.split('/')[2], hashSegment(lower.id));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
