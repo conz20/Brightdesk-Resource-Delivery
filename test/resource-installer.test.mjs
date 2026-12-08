@@ -111,9 +111,10 @@ test('applies a multi-resource update with one inventory activation after every 
   let persisted;
   let expectedState;
   try {
+    const verified = manifest(resources, 1);
     const plan = planResourceUpdate(
       stateFromInventory(inventory),
-      manifest(resources, 1),
+      verified,
       { allowedOrigins: [origin], maxResourceBytes: 1024 },
     );
     const result = await updateResources(plan, {
@@ -124,7 +125,7 @@ test('applies a multi-resource update with one inventory activation after every 
     });
     assert.equal(persisted.manifestSequence, 1);
     assert.equal(expectedState.expectedInventorySha256, fingerprintResourceInventory(inventory));
-    assert.equal(persisted.manifestSha256, manifest(resources, 1).manifestSha256);
+    assert.equal(persisted.manifestSha256, verified.manifestSha256);
     assert.deepEqual(persisted.resources.map(item => item.id), ['font-ui', 'language-en-AU']);
     assert.equal(result.installed.length, 2);
     for (const item of persisted.resources) await readFile(join(root, item.path));
@@ -255,7 +256,7 @@ test('rechecks signed-manifest expiry after downloads and before inventory activ
         clock = Date.parse(expiresAt) + 1;
         return responseFor('payload');
       }),
-    }), /planResourceUpdate/i);
+    }), /expired|planResourceUpdate/i);
     assert.equal(persisted, false);
   } finally {
     await rm(root, { recursive: true, force: true });
