@@ -25,15 +25,18 @@ const inventory = (...resources) => ({ schemaVersion: 1, resources });
 const persist = async (next, expected) => { persisted = next; persistedExpected = expected; };
 const runUninstall = (plan, initialInventory, options) => {
   let currentInventory = initialInventory;
+  const persistInventory = typeof options.persistInventory === 'function'
+    ? async (nextInventory, expectedState) => {
+        await options.persistInventory(nextInventory, expectedState);
+        currentInventory = nextInventory;
+      }
+    : undefined;
   return uninstallResources(plan, {
     ...options,
     getCurrentInventory: async () => currentInventory,
     withResourceStoreLock: async operation => operation(),
     authorizeResourceRemoval: options.authorizeResourceRemoval ?? (async () => true),
-    persistInventory: async (nextInventory, expectedState) => {
-      await options.persistInventory(nextInventory, expectedState);
-      currentInventory = nextInventory;
-    },
+    persistInventory,
   });
 };
 let persisted;
