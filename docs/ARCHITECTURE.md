@@ -1,31 +1,42 @@
 # Architecture
 
-## Request flow
+## Resource lifecycle
 
-1. A product retrieves the exact manifest bytes and detached signature from the official Brightdesk resource location.
-2. The product supplies the manifest bytes, key identifier, detached signature and its local trusted public-key map to the verifier.
-3. Resource Delivery verifies Ed25519 over the exact bytes before parsing JSON, then checks schema, key identifier, expiry, sequence/digest rollback state and descriptor uniqueness.
-4. The product persists the accepted sequence and SHA-256 digest of the exact signed bytes, then supplies both on the next verification to prevent rollback and same-sequence substitution.
-5. The product selects a verified descriptor and passes it with an explicit approved-origin list to Resource Delivery.
-6. Resource Delivery validates HTTPS origin, relative destination path, SHA-256 format and size limit.
-7. The downloader requests the exact URL with redirects disabled.
-8. The response body is streamed to an exclusive temporary file while byte count and SHA-256 are calculated.
-9. Only an exact size and hash match is synced and renamed into the destination path.
-10. The caller receives the installed path and verified byte count.
+1. A product retrieves exact manifest bytes and a detached signature from an official Brightdesk resource location.
+2. The product supplies those bytes, the signing key ID, detached signature and a locally trusted public-key map to the verifier.
+3. Resource Delivery verifies Ed25519 over the exact bytes before parsing JSON, then checks schema, key identity, expiry, sequence/digest rollback state and descriptor uniqueness.
+4. The product builds a deterministic update plan from the accepted local inventory and verified manifest.
+5. The downloader retrieves only approved HTTPS descriptors with redirects disabled; it streams into an exclusive temporary file and verifies exact size and SHA-256.
+6. The installer moves verified payloads into immutable versioned directories under the managed Resource Delivery store.
+7. The updater stages all changed resources before asking the consumer's inventory adapter to atomically commit the complete new inventory and accepted manifest sequence/digest.
+8. The product resolves active resources from its inventory and keeps its existing offline resource set until the inventory commit succeeds.
+9. The uninstaller creates a dry-run plan from the ownership inventory. It releases the requesting product's claim and only unlinks a file after checking the managed path, filesystem type, exact size and SHA-256.
 
 ## Module responsibilities
 
-- `resource-manifest.mjs`: metadata validation and destination path containment.
-- `resource-downloader.mjs`: HTTP transport, response checks, bounded reads, progress, cancellation, hashing and temporary installation.
+- `resource-manifest.mjs`: descriptor validation and safe path containment.
+- `signed-manifest.mjs`: exact-byte Ed25519 verification, freshness and anti-rollback checks.
+- `resource-downloader.mjs`: HTTPS transport, response checks, bounded streaming, progress, cancellation, hashing and temporary file installation.
+- `resource-update-plan.mjs`: deterministic install/update/unchanged/removal-candidate planning.
+- `resource-installer.mjs`: immutable version directory creation, single-resource install and multi-resource inventory update.
+- `resource-uninstaller.mjs`: inventory snapshot validation, claim release, integrity-checked file removal.
 - `index.mjs`: stable public exports.
 
-## Deliberate omissions in the first foundation
+## Inventory is the activation point
 
-- No built-in network manifest discovery, key discovery or trust-root distribution. The Ed25519 verifier is implemented, but the caller must retrieve the exact manifest bytes and signature and supply the trusted public-key map.
-- No built-in Brightdesk hostnames or hard-coded production endpoints.
-- No automatic background updates or scheduling.
-- No product UI, settings, notifications or telemetry.
-- No deletion of old versions or automatic rollback.
-- No direct integration with Fonts, Engine, Suite or any product.
+The consumer owns a durable inventory with the accepted manifest sequence/digest and resource ownership records. Resource Delivery passes the expected previous manifest state to the consumer's persistence callback. That callback must perform one atomic durable write or compare-and-swap.
 
-These omissions are intentional. Resource owners must approve payloads and origin policy; signing, platform qualification and lifecycle behavior are release gates, not assumptions.
+Resource Delivery does not use symlinks as active pointers and does not overwrite an active version in place. A batch update stages every changed payload first, then persists the complete inventory once. If staging fails, the previous inventory stays active. If a process stops before inventory persistence, any completed version folders are unreferenced and therefore inactive.
+
+## Deliberate omissions and remaining work
+
+- No built-in manifest discovery, production hostname, key discovery or trust-root distribution.
+- No background update scheduling, product UI, settings, notifications or telemetry.
+- No application binary install/update/uninstall operations.
+- No automatic deletion of resources absent from a manifest.
+- No built-in persistent inventory adapter; each product supplies one and must make it atomic and concurrency-safe.
+- No automated cleanup of unreferenced version folders or stale staging folders yet.
+- Crash recovery, power-loss behavior, disk-full behavior, symlink/reparse-point race handling and rename semantics need cross-platform qualification.
+- No direct integration with Fonts, Localization, Voice, Suite or any product.
+
+These are release gates, not assumptions. A passing local test run does not replace exact-head CI and platform/security review.
