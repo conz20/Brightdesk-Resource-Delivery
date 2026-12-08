@@ -89,12 +89,12 @@ The safe uninstall flow is:
 1. Load the current trusted inventory.
 2. Call `planResourceUninstall(consumerId, inventory)` and show the exact dry-run result before execution.
 3. Acquire the shared cross-process resource-inventory lock.
-4. Call `uninstallResources(plan, { root, getCurrentInventory, withResourceStoreLock, authorizeResourceRemoval, persistInventory })`. The owner-provided `authorizeResourceRemoval(resource)` callback must independently confirm the exact resource is approved for physical removal; return `true` only when approved.
+4. Call `uninstallResources(plan, { root, getCurrentInventory, withResourceStoreLock, authorizeResourceRemoval, persistInventory })`. The owner-provided `authorizeResourceRemoval(resource)` callback must independently confirm the exact resource is approved for physical removal; return exactly `true` only when approved. While holding the shared lock, Resource Delivery obtains every required owner decision before deleting any file. A callback error or cancellation during this preflight aborts without filesystem deletion; an explicit denial is reported and that resource remains in the inventory.
 5. Under that lock, the API reloads the current inventory and rejects the plan if any consumer claim or ownership record changed after the dry-run.
 6. It releases the requesting consumer's claim. It deletes an individual file only when it is the final consumer, the owner approved removal, the exact managed version-store path is valid, the file is regular, and the current size and SHA-256 still match the inventory.
 7. Keep modified files, missing/unknown ownership, symlinks, Windows reparse points, owner-denied deletions and filesystem conflicts untouched and report them. Empty directories are retained.
 
-The `withResourceStoreLock(operation)` adapter must hold one process-safe lock shared by every product using that resource store for the complete callback duration. Install, update, uninstall and recovery must all use this exact shared lock. Its `getCurrentInventory()` and `persistInventory(nextInventory, expectedState)` operations must use the same locked storage. An in-memory mutex in one process is not enough.
+The `withResourceStoreLock(operation)` adapter must hold one process-safe lock shared by every product using that resource store for the complete callback duration. If a physical file was removed but the inventory compare-and-swap fails, retry with the same inventory state: the uninstaller treats the missing approved file as already absent and completes the inventory update. Install, update, uninstall and recovery must all use this exact shared lock. Its `getCurrentInventory()` and `persistInventory(nextInventory, expectedState)` operations must use the same locked storage. An in-memory mutex in one process is not enough.
 
 ## Runtime responsibilities
 
