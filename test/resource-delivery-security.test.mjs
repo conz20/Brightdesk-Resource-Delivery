@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -232,6 +232,7 @@ test('does not overwrite a file created at the destination while the download is
       },
     })), /already exists|EEXIST|refus.*replace/i);
     assert.deepEqual(await readFile(target), original);
+    assert.deepEqual(await readdir(join(destination, 'packs')), ['example.bin']);
   } finally {
     await rm(destination, { recursive: true, force: true });
   }
