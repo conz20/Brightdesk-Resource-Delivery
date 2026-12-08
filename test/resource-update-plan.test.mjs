@@ -110,3 +110,14 @@ test('rejects changed content or install paths under an unchanged resource versi
   ], { sequence: 11 });
   assert.throws(() => planResourceUpdate(currentState, unchangedVersion, options), /immutable|new version/i);
 });
+
+test('sorts update entries using locale-independent code-point ordering', () => {
+  const resources = [descriptor('zebra'), descriptor('éclair'), descriptor('apple')];
+  const verified = makeVerifiedManifest(resources, { sequence: 1 });
+  const plan = planResourceUpdate(
+    { sequence: 0, manifestSha256: null, resources: [] },
+    verified,
+    options,
+  );
+  assert.deepEqual(plan.install.map(item => item.id), ['apple', 'zebra', 'éclair']);
+});
