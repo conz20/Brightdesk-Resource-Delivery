@@ -4,3 +4,4 @@ export { verifySignedManifest } from './signed-manifest.mjs';
 export { planResourceUpdate } from './resource-update-plan.mjs';
 export { installResource, updateResources } from './resource-installer.mjs';
 export { planResourceUninstall, uninstallResources } from './resource-uninstaller.mjs';
+export { fingerprintResourceInventory } from './resource-inventory-fingerprint.mjs';
