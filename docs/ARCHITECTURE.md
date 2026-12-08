@@ -8,7 +8,7 @@
 4. The product builds a deterministic update plan from the accepted local inventory and verified manifest.
 5. The downloader retrieves only approved HTTPS descriptors with redirects disabled, requires a complete HTTP 200 response and identity content encoding, and requests identity encoding from the server. It streams into an exclusive temporary file, verifies exact size and SHA-256, then creates the final name with an atomic no-clobber hard link so an existing or concurrently created target is never replaced.
 6. The single-resource installer publishes verified payloads into immutable versioned directories under the managed Resource Delivery store using an atomic no-clobber hard link; an existing destination is never replaced.
-7. The updater stages all changed resources before asking the consumer's inventory adapter to atomically commit the complete new inventory and accepted manifest sequence/digest.
+7. The updater validates the full batch and obtains the resource owner's approval for every changed resource claimed by other products before downloading anything. It stages all changed resources before asking the consumer's inventory adapter to atomically commit the complete new inventory and accepted manifest sequence/digest.
 8. The product resolves active resources from its inventory and keeps its existing offline resource set until the inventory commit succeeds.
 9. The uninstaller creates a dry-run plan from the ownership inventory. It releases the requesting product's claim and only unlinks a file after checking the managed path, filesystem type, exact size and SHA-256.
 
@@ -18,6 +18,7 @@
 - `signed-manifest.mjs`: exact-byte Ed25519 verification, freshness and anti-rollback checks.
 - `resource-downloader.mjs`: HTTPS transport, strict response checks, bounded streaming, progress, cancellation, hashing and atomic no-clobber installation.
 - `resource-update-plan.mjs`: deterministic install/update/unchanged/removal-candidate planning.
+- Batch updater execution: cross-product lock, fresh full-inventory check, resource-owner approval preflight for shared changes, staged payload verification and one atomic inventory activation. Partial selections cannot advance the accepted manifest sequence.
 - `resource-installer.mjs`: single-resource immutable version installation, existing-payload integrity checks and owner-claim persistence. Batch update application remains a separate API.
 - `resource-uninstaller.mjs`: inventory snapshot validation, claim release, integrity-checked file removal.
 - `index.mjs`: stable public exports.
