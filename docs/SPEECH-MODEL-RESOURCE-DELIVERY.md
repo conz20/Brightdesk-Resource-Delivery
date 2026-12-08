@@ -1,6 +1,6 @@
 # Speech-recognition model resource delivery
 
-**Status:** design contract only. No downloader, catalogue, signing key, published speech model or product integration exists in this repository yet.  
+**Status:** Voice-specific design contract only. The shared Resource Delivery downloader, signed-manifest verifier, versioned resource installer, update planner and ownership-aware uninstaller are being implemented on draft PR #1. No Voice-specific approved catalogue, signing-key operations, published speech model or product integration exists yet.  
 **Reviewed:** 2 December 2026.
 
 ## Purpose and ownership
@@ -9,7 +9,7 @@ This contract covers secure delivery of local speech-recognition model packs to 
 
 - **Brightdesk-Voice** owns the recognition contract, model-pack manifest, model capability claims, measured quality, model runtime integration, language/locale registry, and admission decision.
 - **Brightdesk-Localization** owns language metadata, display names, locale conventions and spelling/translation resources. A dictionary or UI translation pack is not a speech model.
-- **Brightdesk-Resource-Delivery** owns approved catalogue retrieval, Brightdesk-origin download transport, package integrity checks, safe local installation, activation, updates and rollback.
+- **Brightdesk-Resource-Delivery** owns approved catalogue retrieval, Brightdesk-origin download transport, package integrity checks, safe local installation, activation, updates, rollback and ownership-checked removal. Its generic lifecycle APIs are on draft PR #1 and are not yet production-approved.
 - **Brightdesk-Suite and the ten products** own the first-run prompt, the user's preferred dictation language, progress display, cancellation and dictation controls.
 - **Brightdesk-Release-Tools** retains release-manifest and artifact-integrity audit authority.
 
@@ -134,4 +134,4 @@ No resource may be described as downloadable, installed, supported or production
 
 ## Current implementation status
 
-As of 2 December 2026, this repository is still a README-only foundation. This document is a design contract, not a downloader or production resource catalogue. No production signing key, approved ASR model pack, official model endpoint or customer application integration has been created here.
+The generic Resource Delivery foundation and the first draft implementations of download, signed-manifest verification, immutable resource installation, update planning and ownership-aware uninstallation are present on PR #1. This speech document remains a design contract only. No production Voice signing key, approved ASR model pack, official speech catalogue endpoint or customer application integration has been created. Cross-platform qualification, atomic consumer inventory adapters, staging/orphan recovery, production key operations and exact-head CI are still outstanding.

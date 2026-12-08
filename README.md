@@ -2,47 +2,44 @@
 
 Shared infrastructure for securely downloading, verifying, installing, updating and removing approved Brightdesk resource payloads.
 
-> **Reviewed: 8 December 2026. Main branch status: documentation and specifications.** The resource-delivery runtime implementation is being developed in [draft PR #1](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/1). It has not been merged into `main`, is not production-approved and must not be treated as a released or integrated library.
+> **Reviewed: 8 December 2026. Main branch status: implementation foundation present; not production-approved.** The shared resource lifecycle implementation is now part of `main`. This repository remains private Brightdesk engineering infrastructure, not a customer product or an eleventh application. Its current implementation is not approved for customer downloads, production release or product runtime integration.
 
 ## Purpose
 
-Brightdesk-Resource-Delivery is private shared engineering infrastructure, not a customer product or an eleventh application. It is intended to manage approved, non-customer-content resource payloads used by Brightdesk products and supporting components.
+Brightdesk-Resource-Delivery manages approved, non-customer-content resource payloads used by Brightdesk products and supporting components. It does not install, update or uninstall the desktop applications themselves.
 
-The repository must remain local-first and privacy-preserving. Customer products must continue to work offline with resources already installed. Network access is limited to official Brightdesk-controlled update and language-resource locations.
+The repository remains local-first and privacy-preserving. Products must continue to work offline with resources already installed. Network access is limited to official Brightdesk-controlled update and language-resource locations.
 
-## Repository status
+## Implemented foundation on `main`
 
-### Present on `main`
+The repository now contains a zero-dependency Node.js ESM implementation aligned to Node.js 26.14.0, its built-in test suite, security and integration documentation, and the shared Brightdesk engineering procedures.
 
-- The repository purpose, ownership boundaries and privacy requirements.
-- The shared Brightdesk engineering procedures under `.github/skills/`.
-- The speech-model resource-delivery specification: [Speech-model resource delivery](docs/SPEECH-MODEL-RESOURCE-DELIVERY.md).
+Implemented capabilities include:
 
-The speech-model document is a contract only. It does not mean a downloader, production signing keys, model catalogue, published model packs or product integration are available.
-
-### Implementation in draft PR #1
-
-The open [secure resource-delivery foundation PR](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/1) currently contains the proposed zero-dependency Node.js implementation and its tests. Its scope includes:
-
-- Signed-manifest verification using Ed25519, with key identity, expiry, rollback and duplicate JSON-key checks.
-- Approved HTTPS-origin enforcement and bounded downloads with cancellation, exact byte-size and SHA-256 verification.
+- Ed25519 signed-manifest verification over exact manifest bytes, including duplicate-key rejection, key identity, expiry and sequence/digest rollback checks.
+- Approved HTTPS-origin enforcement; redirects, URL credentials, queries and fragments are rejected.
+- Bounded streamed downloads with cancellation, exact byte-size and SHA-256 verification, and atomic no-clobber file publication.
 - Safe resource descriptors and portable paths.
-- Deterministic install, update, unchanged and removal-candidate planning.
+- Deterministic install, update, unchanged and removal-candidate planning. Missing manifest entries are not automatically deleted.
 - Single-resource installation and batch updates using immutable versioned storage, a shared cross-product lock and a consumer-owned inventory persistence contract.
-- Ownership-aware uninstall planning and deletion, plus canonical inventory fingerprints and read-back verification after inventory persistence.
-- Conservative recovery of old staging directories with valid installer markers.
+- Ownership-aware uninstall planning and deletion, canonical inventory fingerprints, and read-back verification after inventory persistence.
+- Conservative staging recovery using valid installer markers with bounded marker reads and cancellation checks.
 - Inventory-aware orphan recovery: when the complete current inventory is read under the shared lock, recovery may remove only old, empty immutable-version directories that are not referenced by that inventory. Removal uses non-recursive `rmdir`; non-empty payload directories are never recursively deleted. Without the inventory reader, immutable-version pruning is disabled.
 - **128 automated test declarations across 14 Node.js test files.**
 
-These are capabilities present in the proposed PR branch, not in `main`. The consuming product still has to provide a durable, atomic, concurrency-safe inventory adapter and shared cross-process lock.
+The implementation is a shared lifecycle foundation. Each consuming product must still provide a durable, atomic, concurrency-safe inventory adapter and shared cross-process lock.
 
 ## Verification status
 
-The previous fully verified implementation head `e869d4537b204cb3dc795d14320da80060e6f50b` passed `npm run verify` with Node.js 26.14.0 on all three GitHub-hosted platforms: Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon). See [Brightdesk-Assets validation run 48053041434](https://github.com/conz20/Brightdesk-Assets/actions/runs/48053041434). That result applies to that exact commit only.
+The exact implementation head `03e68b2a700efa02a4095b11409727082b6fffc3` passed the full `npm run verify` command using Node.js 26.14.0 on all three standard GitHub-hosted platforms:
 
-The latest implementation PR head `03e68b2a700efa02a4095b11409727082b6fffc3` passed exact-head validation in [Brightdesk-Assets run 48054227879](https://github.com/conz20/Brightdesk-Assets/actions/runs/48054227879). **Ubuntu 24.04 — passed; Windows Server 2025 — passed; macOS 26 (Apple Silicon) — passed.** Each platform checked out the same pinned commit and completed the Node.js 26.14.0 runtime, syntax and automated-test verification on standard GitHub-hosted runners.
+- Ubuntu 24.04 — passed
+- Windows Server 2025 — passed
+- macOS 26 (Apple Silicon) — passed
 
-These automated results do not qualify native filesystem and recovery behavior, power-loss or disk-full safety, production signing-key operations, a connected product inventory/lock adapter, official resource publication or product runtime integration.
+See [Brightdesk-Assets validation run 48054227879](https://github.com/conz20/Brightdesk-Assets/actions/runs/48054227879). Each platform checked out the same exact source commit, verified its base ancestry and completed the runtime, syntax and automated-test checks.
+
+Passing automated tests do not qualify native filesystem and recovery behavior, power-loss or disk-full safety, production signing-key operations, a connected product inventory/lock adapter, official resource publication or product runtime integration.
 
 ## Ownership boundaries
 
@@ -82,4 +79,4 @@ Do not describe the implementation as production-ready, publish resource payload
 5. A low-risk product integration with offline, rollback and restart testing.
 6. Human security and release approval.
 
-No production signing key, live resource endpoint, official speech-model catalogue or real production resource payload is included in the current foundation.
+No production signing key, live resource endpoint, official speech-model catalogue or real production resource payload is included in the current foundation. Customer resource downloads and product runtime integrations remain disabled until these gates are completed and approved.
