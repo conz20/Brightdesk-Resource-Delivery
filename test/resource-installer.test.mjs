@@ -250,3 +250,23 @@ test('does not allow a shared payload to change bytes under an unchanged version
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('rejects duplicate resource IDs in a selected install batch', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('selected', 'selected bytes');
+  let persisted = false;
+  try {
+    const plan = planResourceUpdate(
+      { sequence: 0, manifestSha256: null, resources: [] },
+      manifest([resource], 1),
+      { allowedOrigins: [origin], maxResourceBytes: 1024 },
+    );
+    await assert.rejects(updateResources(plan, {
+      ...options(root, emptyInventory(), async () => { persisted = true; }, async () => responseFor('selected bytes')),
+      resourceIds: ['selected', 'SELECTED'],
+    }), /duplicates/i);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
