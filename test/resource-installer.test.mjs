@@ -270,3 +270,34 @@ test('rejects duplicate resource IDs in a selected install batch', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('requires the immutable version path hashes and logical path to match inventory identity', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-installer-'));
+  const resource = descriptor('hash-check', 'hash check bytes');
+  let persisted = false;
+  try {
+    const invalidInventory = {
+      schemaVersion: 1,
+      manifestSequence: 1,
+      manifestSha256: 'f'.repeat(64),
+      resources: [{
+        id: resource.id,
+        version: resource.version,
+        path: `.brightdesk-resource-store/versions/${'a'.repeat(64)}/${'b'.repeat(64)}/packs/hash-check.bin`,
+        logicalPath: resource.path,
+        size: resource.size,
+        sha256: resource.sha256,
+        consumers: ['brightdesk-pages'],
+        ownerApprovedRemoval: false,
+      }],
+    };
+    const verified = manifest([resource], 2);
+    await assert.rejects(installResource(resource, {
+      ...options(root, invalidInventory, async () => { persisted = true; }, async () => responseFor('hash check bytes')),
+      verifiedManifest: verified,
+    }), /hash|identity/i);
+    assert.equal(persisted, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
