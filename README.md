@@ -22,7 +22,7 @@ No customer documents, telemetry, advertisements, analytics, accounts, cloud sto
 ## Implemented modules
 
 - **resource-manifest.mjs:** descriptor validation and safe portable relative paths.
-- **signed-manifest.mjs:** Ed25519 verification, expiry, key identity and sequence/digest rollback checks.
+- **signed-manifest.mjs:** Ed25519 verification, duplicate JSON-key rejection, expiry, key identity and sequence/digest rollback checks.
 - **resource-downloader.mjs:** bounded HTTPS download requiring HTTP 200, identity content encoding, streaming, progress, cancellation, exact size and SHA-256. It refuses to replace an existing destination and atomically creates the final file name without clobbering a file created concurrently.
 - **resource-update-plan.mjs:** deterministic install/update/unchanged/removal-candidate planning. Missing manifest entries are not automatically deleted.
 - **Batch resource updater:** stages every changed payload before one inventory activation commit, requires owner approval for changes to resources claimed by other products, and prevents partial updates from advancing the manifest sequence.
