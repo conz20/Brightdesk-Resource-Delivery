@@ -213,6 +213,22 @@ async function inspectVersion(root, resource, relativeVersionDirectory, maxBytes
   }
 }
 
+async function writeStageMarker(stageRoot, resource) {
+  const markerPath = join(stageRoot, '.brightdesk-stage.json');
+  const handle = await open(markerPath, 'wx', 0o600);
+  try {
+    await handle.writeFile(JSON.stringify({
+      schemaVersion: 1,
+      resourceId: resource.id,
+      version: resource.version,
+      createdAt: new Date().toISOString(),
+    }), 'utf8');
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 async function stageAndPromote(resource, options) {
   const {
     root,
@@ -231,6 +247,7 @@ async function stageAndPromote(resource, options) {
   const stageRoot = await mkdtemp(join(storeStaging, 'resource-'));
   let reservedVersionDirectory = false;
   try {
+    await writeStageMarker(stageRoot, resource);
     await downloadResource(resource, {
       destination: stageRoot,
       allowedOrigins,
@@ -276,6 +293,7 @@ function resourceStateFromInventory(inventory) {
   return {
     sequence: inventory.manifestSequence,
     manifestSha256: inventory.manifestSha256,
+    inventorySha256: fingerprintResourceInventory(inventory),
     resources: inventory.resources.map(item => ({
       id: item.id,
       version: item.version,
@@ -424,7 +442,7 @@ export async function installResource(resource, options = {}) {
  * inventory as the activation point. A failed staging step leaves the previous
  * inventory active; unreferenced version directories are harmless orphans.
  */
-export async function updateResources(plan, options = {}) {
+async function updateResourcesLocked(plan, options = {}) {
   if (!isResourceUpdatePlan(plan)) {
     throw new TypeError('A resource update plan must be returned by planResourceUpdate');
   }
@@ -445,8 +463,10 @@ export async function updateResources(plan, options = {}) {
   const currentInventory = validateInventory(inventory ?? { schemaVersion: 1, resources: [] }, maxResourceBytes);
   if (options.signal?.aborted) throw options.signal.reason ?? new Error('Resource update aborted');
   if (plan.currentSequence !== currentInventory.manifestSequence ||
-      (plan.currentManifestSha256 ?? null) !== currentInventory.manifestSha256) {
-    throw new Error('Resource update plan is stale; reload inventory and plan again');
+      (plan.currentManifestSha256 ?? null) !== currentInventory.manifestSha256 ||
+      typeof plan.currentInventorySha256 !== 'string' ||
+      plan.currentInventorySha256 !== fingerprintResourceInventory(currentInventory)) {
+    throw new Error('Resource update plan is stale; reload the full inventory and plan again');
   }
   if (!Array.isArray(plan.install) || !Array.isArray(plan.update) ||
       !Array.isArray(plan.unchanged) || !Array.isArray(plan.verifiedResources)) {
@@ -552,4 +572,23 @@ export async function updateResources(plan, options = {}) {
     removalCandidates: (plan.removalCandidates ?? []).map(item => item.id),
     inventory: finalInventory,
   };
+}
+
+
+/**
+ * Serialize all resource-store mutation with a cross-process lock. The active
+ * inventory is re-read after acquiring the lock, and the plan must match that
+ * exact inventory snapshot before any download or filesystem mutation begins.
+ */
+export async function updateResources(plan, options = {}) {
+  if (typeof options.withResourceStoreLock !== 'function') {
+    throw new TypeError('A cross-product withResourceStoreLock callback is required for resource updates');
+  }
+  if (typeof options.getCurrentInventory !== 'function') {
+    throw new TypeError('A getCurrentInventory callback is required for resource updates');
+  }
+  return options.withResourceStoreLock(async () => {
+    const currentInventory = await options.getCurrentInventory();
+    return updateResourcesLocked(plan, { ...options, inventory: currentInventory });
+  });
 }
