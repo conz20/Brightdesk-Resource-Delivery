@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planResourceUpdate } from '../src/resource-update-plan.mjs';
+import { makeVerifiedManifest } from './helpers/verified-manifest.mjs';
 
 const origin = 'https://resources.brightdesk.example';
 const descriptor = (id, overrides = {}) => ({
@@ -21,17 +22,11 @@ const currentState = {
     descriptor('retired'),
   ],
 };
-const verifiedManifest = {
-  sequence: 11,
-  manifestSha256: '2'.repeat(64),
-  manifest: {
-    resources: [
-      descriptor('same'),
-      descriptor('change', { version: '1.1.0', sha256: 'c'.repeat(64) }),
-      descriptor('new'),
-    ],
-  },
-};
+const verifiedManifest = makeVerifiedManifest([
+  descriptor('same'),
+  descriptor('change', { version: '1.1.0', sha256: 'c'.repeat(64) }),
+  descriptor('new'),
+], { sequence: 11 });
 const options = { allowedOrigins: [origin], maxResourceBytes: 1024 };
 
 test('creates a deterministic plan for additions, changes, unchanged resources and removal candidates', () => {
@@ -52,25 +47,23 @@ test('does not automatically remove resources missing from the new manifest', ()
 });
 
 test('rejects a manifest sequence older than the saved state', () => {
-  assert.throws(() => planResourceUpdate(currentState, {
-    ...verifiedManifest,
-    sequence: 9,
-  }, options), /rollback|older/i);
+  const older = makeVerifiedManifest(verifiedManifest.manifest.resources, { sequence: 9 });
+  assert.throws(() => planResourceUpdate(currentState, older, options), /rollback|older/i);
 });
 
 test('rejects a different digest reusing the saved manifest sequence', () => {
-  assert.throws(() => planResourceUpdate(currentState, {
-    ...verifiedManifest,
-    sequence: 10,
-  }, options), /same sequence|digest/i);
+  const reused = makeVerifiedManifest([
+    descriptor('same'),
+    descriptor('change', { version: '1.1.0', sha256: 'c'.repeat(64) }),
+    descriptor('new'),
+  ], { sequence: 10 });
+  assert.throws(() => planResourceUpdate(currentState, reused, options), /same sequence|digest/i);
 });
 
 test('allows idempotent planning at the same sequence only for the same digest', () => {
-  const plan = planResourceUpdate(currentState, {
-    ...verifiedManifest,
-    sequence: 10,
-    manifestSha256: currentState.manifestSha256,
-  }, options);
+  const sameSequence = makeVerifiedManifest(currentState.resources, { sequence: 10 });
+  const matchingState = { ...currentState, manifestSha256: sameSequence.manifestSha256 };
+  const plan = planResourceUpdate(matchingState, sameSequence, options);
   assert.equal(plan.sequence, 10);
 });
 
@@ -79,15 +72,23 @@ test('rejects duplicate current identifiers and duplicate target paths', () => {
     ...currentState,
     resources: [descriptor('duplicate'), descriptor('DUPLICATE')],
   }, verifiedManifest, options), /duplicate/i);
-  assert.throws(() => planResourceUpdate(currentState, {
-    ...verifiedManifest,
-    manifest: { resources: [descriptor('one'), descriptor('two', { path: 'resources/one.bin' })] },
-  }, options), /duplicate|conflict/i);
+  const conflicting = makeVerifiedManifest([
+    descriptor('one'), descriptor('two', { path: 'resources/one.bin' }),
+  ], { sequence: 11 });
+  assert.throws(() => planResourceUpdate(currentState, conflicting, options), /duplicate|conflict/i);
 });
 
 test('rejects descriptors whose origin is not approved', () => {
+  const unapproved = makeVerifiedManifest([
+    descriptor('new', { url: 'https://unapproved.example/new.bin' }),
+  ], { sequence: 11 });
+  assert.throws(() => planResourceUpdate(currentState, unapproved, options), /approved origin/i);
+});
+
+test('rejects a plain object that was not produced by the signed-manifest verifier', () => {
   assert.throws(() => planResourceUpdate(currentState, {
-    ...verifiedManifest,
-    manifest: { resources: [descriptor('new', { url: 'https://unapproved.example/new.bin' })] },
-  }, options), /approved origin/i);
+    sequence: 11,
+    manifestSha256: '2'.repeat(64),
+    manifest: { resources: verifiedManifest.manifest.resources },
+  }, options), /verifySignedManifest/i);
 });
