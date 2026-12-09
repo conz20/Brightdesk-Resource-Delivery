@@ -2,13 +2,19 @@
 
 Shared infrastructure for securely downloading, verifying, installing, updating and removing approved Brightdesk resource payloads.
 
-> **Reviewed: 8 December 2026. Main branch status: implementation foundation present; not production-approved.** The shared resource lifecycle implementation is now part of `main`. This repository remains private Brightdesk engineering infrastructure, not a customer product or an eleventh application. Its current implementation is not approved for customer downloads, production release or product runtime integration.
+> **Reviewed: 9 December 2026. Main branch status: implementation foundation present; not production-approved.** The shared resource lifecycle implementation is now part of `main`. This repository remains private Brightdesk engineering infrastructure, not a customer product or an eleventh application. Its current implementation is not approved for customer downloads, production release or product runtime integration.
 
 ## Purpose
 
 Brightdesk-Resource-Delivery manages approved, non-customer-content resource payloads used by Brightdesk products and supporting components. It does not install, update or uninstall the desktop applications themselves.
 
 The repository remains local-first and privacy-preserving. Products must continue to work offline with resources already installed. Network access is limited to official Brightdesk-controlled update and language-resource locations.
+
+## Latest main-branch update
+
+As of 9 December 2026, `main` includes the Codex skill-discovery entry at `.agents/skills/brightdesk-engineering/SKILL.md`, added by merged [PR #3](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/3). It directs Codex to the repository's canonical shared engineering procedures and any repository-specific skills. This is an engineering-documentation change; it does not change the runtime, customer product scope or production approval status.
+
+The current recorded `main` head is [`da33f46a2f23c9555da8d03c114b1b9855de2bef`](https://github.com/conz20/Brightdesk-Resource-Delivery/commit/da33f46a2f23c9555da8d03c114b1b9855de2bef).
 
 ## Implemented foundation on `main`
 
@@ -39,7 +45,9 @@ The exact implementation head `03e68b2a700efa02a4095b11409727082b6fffc3` passed 
 
 See [Brightdesk-Assets validation run 48054227879](https://github.com/conz20/Brightdesk-Assets/actions/runs/48054227879). Each platform checked out the same exact source commit, verified its base ancestry and completed the runtime, syntax and automated-test checks.
 
-Passing automated tests do not qualify native filesystem and recovery behavior, power-loss or disk-full safety, production signing-key operations, a connected product inventory/lock adapter, official resource publication or product runtime integration.
+**Current `main` Quality workflow status (9 December 2026):** run [48293511585](https://github.com/conz20/Brightdesk-Resource-Delivery/actions/runs/48293511585), for main commit `da33f46a2f23c9555da8d03c114b1b9855de2bef`, ended in failure for Ubuntu 24.04, Windows Server 2025 and macOS 26. All three jobs report runner ID `0` and contain no steps, so none reached `npm run verify`. This is a runner-dispatch/startup failure, not a failed test result; the root cause is not confirmed. See [the CI runner blocker record](docs/CI_RUNNER_BLOCKER.md). Do not treat this run as a passing verification or as evidence that the test suite itself failed.
+
+The successful Brightdesk-Assets validation above applies to its exact tested implementation commit. It does not qualify native filesystem and recovery behavior, power-loss or disk-full safety, production signing-key operations, a connected product inventory/lock adapter, official resource publication or product runtime integration.
 
 ## Ownership boundaries
 
