@@ -20,8 +20,6 @@ on:
   status:
   release:
     types: [published, prereleased, released, edited, deleted]
-  workflow_run:
-    types: [completed]
 
 permissions:
   contents: read
@@ -36,9 +34,6 @@ jobs:
     if: >-
       github.repository_owner == 'conz20' &&
       (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
-      (github.event_name != 'workflow_run' ||
-        (github.event.workflow.name != 'Brightdesk Project #4 event forwarding' &&
-         github.event.workflow.name != 'Brightdesk Project 4 daily monitor')) &&
       (github.event_name != 'check_run' ||
         (github.event.check_run.name != 'Project #4 event forwarding' &&
          github.event.check_run.name != 'Validate, reconcile or receive approved Project #4 repository activity'))
@@ -46,7 +41,7 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Forward a minimal repository activity notification
-        uses: conz20/Brightdesk-Assets/.github/actions/project4-event-dispatch@efe1fc825f8f0d4d5d33266443bf6a5ec84f68b4
+        uses: conz20/Brightdesk-Assets/.github/actions/project4-event-dispatch@e5cdd6fb84038a93ca592ce519d1a6433530f7ff
         with:
           token: \${{ secrets.BRIGHTDESK_PROJECT4_DISPATCH_TOKEN }}
           source_repository: \${{ github.repository }}
