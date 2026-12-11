@@ -1,0 +1,87 @@
+name: "Brightdesk Project #4 event forwarding"
+
+on:
+  # Only default-branch pushes execute trusted sender code. PR and workflow_run events
+  # cover feature-branch activity without running untrusted branch workflow definitions.
+  push:
+    branches:
+      - main
+  create:
+  delete:
+  issues:
+    types:
+      - opened
+      - edited
+      - closed
+      - reopened
+      - assigned
+      - unassigned
+      - labeled
+      - unlabeled
+      - milestoned
+      - demilestoned
+      - deleted
+      - transferred
+  issue_comment:
+    types: [created, edited, deleted]
+  pull_request:
+    types:
+      - opened
+      - edited
+      - closed
+      - reopened
+      - synchronize
+      - ready_for_review
+      - converted_to_draft
+      - review_requested
+      - review_request_removed
+      - assigned
+      - unassigned
+      - labeled
+      - unlabeled
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  check_run:
+    types: [created, rerequested, completed, requested_action]
+  check_suite:
+    types: [completed]
+  # This trigger is documented by GitHub. The quality workflow narrowly ignores
+  # actionlint 1.7.12's stale embedded event-name list for this one event only.
+  workflow_run:
+    types: [completed]
+  status:
+  release:
+    types: [published, prereleased, released, edited, deleted]
+
+permissions:
+  contents: read
+
+concurrency:
+  # Coalesce bursts per source repository. The central workflow performs a full current-state
+  # reconciliation, so the newest event is sufficient when earlier signals are superseded.
+  group: brightdesk-project4-event-${{ github.repository }}
+  cancel-in-progress: true
+
+jobs:
+  forward:
+    name: Project #4 event forwarding
+    if: >-
+      github.repository_owner == 'conz20' &&
+      (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'check_run' ||
+        (github.event.check_run.name != 'Project #4 event forwarding' &&
+         github.event.check_run.name != 'Validate, reconcile or receive approved Project #4 repository activity')) &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.name != 'Brightdesk Project #4 event forwarding' &&
+         github.event.workflow_run.name != 'Brightdesk Project 4 10-minute monitor'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Forward a minimal repository activity notification
+        uses: conz20/Brightdesk-Assets/.github/actions/project4-event-dispatch@35b80201bb082694016ce6fa0eb413b9df874e58
+        with:
+          token: ${{ secrets.BRIGHTDESK_PROJECT4_DISPATCH_TOKEN }}
+          source_repository: ${{ github.repository }}
+          source_activity: ${{ github.event_name }}
