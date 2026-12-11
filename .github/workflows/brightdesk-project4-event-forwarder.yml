@@ -1,0 +1,53 @@
+name: "Brightdesk Project #4 event forwarding"
+
+on:
+  push:
+    branches: [main]
+  create:
+  delete:
+  issues:
+    types: [opened, edited, closed, reopened, assigned, unassigned, labeled, unlabeled, milestoned, demilestoned, deleted, transferred]
+  issue_comment:
+    types: [created, edited, deleted]
+  pull_request:
+    types: [opened, edited, closed, reopened, synchronize, ready_for_review, converted_to_draft, review_requested, review_request_removed, assigned, unassigned, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  check_run:
+    types: [created, rerequested, completed, requested_action]
+  status:
+  release:
+    types: [published, prereleased, released, edited, deleted]
+  workflow_run:
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brightdesk-project4-event-\${{ github.repository }}-\${{ github.event_name }}-\${{ github.event.pull_request.number || github.event.issue.number || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  forward:
+    name: Project #4 event forwarding
+    if: >-
+      github.repository_owner == 'conz20' &&
+      (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow.name != 'Brightdesk Project #4 event forwarding' &&
+         github.event.workflow.name != 'Brightdesk Project 4 daily monitor')) &&
+      (github.event_name != 'check_run' ||
+        (github.event.check_run.name != 'Project #4 event forwarding' &&
+         github.event.check_run.name != 'Validate, reconcile or receive approved Project #4 repository activity'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Forward a minimal repository activity notification
+        uses: conz20/Brightdesk-Assets/.github/actions/project4-event-dispatch@efe1fc825f8f0d4d5d33266443bf6a5ec84f68b4
+        with:
+          token: \${{ secrets.BRIGHTDESK_PROJECT4_DISPATCH_TOKEN }}
+          source_repository: \${{ github.repository }}
+          source_activity: \${{ github.event_name }}
