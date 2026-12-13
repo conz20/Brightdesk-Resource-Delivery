@@ -10,6 +10,10 @@ Brightdesk-Resource-Delivery manages approved, non-customer-content resource pay
 
 The repository remains local-first and privacy-preserving. Products must continue to work offline with resources already installed. Network access is limited to official Brightdesk-controlled update and language-resource locations.
 
+## Relationship to local media workflows
+
+Resource Delivery owns approved Brightdesk resource payloads, signed manifests, integrity checks, installation and removal. It is not a general downloader for user-selected documents, images, audio or video. Product imports and previews follow the Suite's [local media and background-work architecture](https://github.com/conz20/Brightdesk-suite/blob/main/docs/architecture/LOCAL_MEDIA_AND_BACKGROUND_WORK.md) and must not send customer files to a network service or bypass the approved resource channel. See the [repository hand-off map](https://github.com/conz20/Brightdesk-suite/blob/main/docs/architecture/REPOSITORY_HANDOFF_MAP.md).
+
 ## Latest main-branch update
 
 As of 9 December 2026, `main` includes the Codex skill-discovery entry at `.agents/skills/brightdesk-engineering/SKILL.md`, added by merged [PR #3](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/3). It directs Codex to the repository's canonical shared engineering procedures and any repository-specific skills. This is an engineering-documentation change; it does not change the runtime, customer product scope or production approval status.
