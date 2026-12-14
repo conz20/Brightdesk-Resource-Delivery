@@ -50,6 +50,8 @@ on:
   # This trigger is documented by GitHub. The quality workflow narrowly ignores
   # actionlint 1.7.12's stale embedded event-name list for this one event only.
   workflow_run:
+    # Match all workflow names; the job condition excludes this sender and the central monitor.
+    workflows: ["*"]
     types: [completed]
   status:
   release:
