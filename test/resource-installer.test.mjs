@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installResource, updateResources } from '../src/resource-installer.mjs';
+import { planResourceUninstall, uninstallResources } from '../src/resource-uninstaller.mjs';
 import { planResourceUpdate } from '../src/resource-update-plan.mjs';
 import { fingerprintResourceInventory } from '../src/resource-inventory-fingerprint.mjs';
 import { makeVerifiedManifest } from './helpers/verified-manifest.mjs';
@@ -900,3 +901,82 @@ test('does not report an update as successful when the inventory adapter does no
     await rm(root, { recursive: true, force: true });
   }
 });
+
+const versionRootFor = (root, resource) => join(
+  root, '.brightdesk-resource-store', 'versions',
+  hashSegment(resource.id.normalize('NFC').toLowerCase()),
+  hashSegment(resource.version.normalize('NFC')),
+);
+
+for (const path of ['pack.bin', 'packs/nested/pack.bin']) {
+  test(`reinstalls the same version after uninstall (${path})`, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'brightdesk-reinstall-'));
+    const resource = descriptor('reinstalled-pack', 'pack bytes', { path });
+    let inventory = emptyInventory();
+    const install = () => installResource(resource, {
+      ...options(root, inventory, async value => { inventory = value; }, async () => responseFor('pack bytes')),
+      verifiedManifest: manifest([resource]),
+    });
+    try {
+      const first = await install();
+      // Stands in for the resource owner's separate removal approval.
+      inventory = {
+        ...inventory,
+        resources: inventory.resources.map(item => ({ ...item, ownerApprovedRemoval: true })),
+      };
+      const removal = await uninstallResources(planResourceUninstall('brightdesk-pages', inventory), {
+        ...options(root, inventory, async value => { inventory = value; }),
+        authorizeResourceRemoval: async () => true,
+      });
+      assert.deepEqual(removal.removed, [resource.id]);
+      await assert.rejects(readFile(join(root, first.path)), { code: 'ENOENT' });
+
+      const second = await install();
+      assert.equal(second.path, first.path);
+      assert.deepEqual(await readFile(join(root, second.path)), Buffer.from('pack bytes'));
+      assert.deepEqual(inventory.resources.map(item => item.id), [resource.id]);
+      assert.equal(inventory.resources[0].ownerApprovedRemoval, false);
+      assert.deepEqual(await readdir(join(root, '.brightdesk-resource-store', 'staging')), []);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test('completes an install that was interrupted after its version directories were created', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'brightdesk-interrupted-'));
+  const resource = descriptor('interrupted-pack', 'pack bytes', { path: 'packs/nested/pack.bin' });
+  try {
+    await mkdir(join(versionRootFor(root, resource), 'packs', 'nested'), { recursive: true });
+    const result = await installResource(resource, {
+      ...options(root, emptyInventory(), async () => {}, async () => responseFor('pack bytes')),
+      verifiedManifest: manifest([resource]),
+    });
+    assert.deepEqual(await readFile(join(root, result.path)), Buffer.from('pack bytes'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+for (const kind of ['file', 'link']) {
+  test(`refuses to reuse a version directory containing an unexpected ${kind}`, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'brightdesk-unexpected-'));
+    const resource = descriptor('unexpected-pack', 'pack bytes');
+    const versionRoot = versionRootFor(root, resource);
+    const unexpected = join(versionRoot, 'unexpected');
+    let persisted = false;
+    try {
+      await mkdir(versionRoot, { recursive: true });
+      if (kind === 'file') await writeFile(unexpected, 'keep me');
+      else await symlink(root, unexpected, 'junction');
+      await assert.rejects(installResource(resource, {
+        ...options(root, emptyInventory(), async () => { persisted = true; }, async () => responseFor('pack bytes')),
+        verifiedManifest: manifest([resource]),
+      }), /unexpected content/i);
+      assert.equal(persisted, false);
+      assert.deepEqual(await readdir(versionRoot), ['unexpected']);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
