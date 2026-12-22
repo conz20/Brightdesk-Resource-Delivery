@@ -3,15 +3,15 @@
 > **Portfolio contract:** This repository follows the [Brightdesk Portfolio Charter](https://github.com/conz20/Brightdesk-suite/blob/main/docs/architecture/BRIGHTDESK_PORTFOLIO_CHARTER.md) alongside its repository-specific requirements.
 
 
-Shared infrastructure for securely downloading, verifying, installing, updating and removing approved Brightdesk resource payloads.
+Shared infrastructure for securely downloading, verifying, installing, updating and removing approved Brightdesk resource payloads, and for getting and checking the installers of the Suite and the ten applications.
 
-> **Reviewed: 22 December 2026. Main branch status: implementation foundation present; not production-approved.** The shared resource lifecycle implementation is now part of `main`. This repository remains private Brightdesk engineering infrastructure, not a customer product or an eleventh application. Its current implementation is not approved for customer downloads, production release or product runtime integration.
+> **Reviewed: 23 December 2026. Main branch status: implementation foundation present; not production-approved.** The shared resource lifecycle implementation is now part of `main`. This repository remains private Brightdesk engineering infrastructure, not a customer product or an eleventh application. Its current implementation is not approved for customer downloads, production release or product runtime integration.
 
 ## Purpose
 
-Brightdesk-Resource-Delivery manages approved, non-customer-content resource payloads used by Brightdesk products and supporting components. It does not install, update or uninstall the desktop applications themselves.
+Brightdesk-Resource-Delivery manages approved, non-customer-content resource payloads used by Brightdesk products and supporting components. It also lists, downloads and checks the desktop packages of the Suite and the ten applications. It never runs an installer: each package's own installer installs, updates and uninstalls the application.
 
-The repository remains local-first and privacy-preserving. Products must continue to work offline with resources already installed. Network access is limited to official Brightdesk-controlled update and language-resource locations.
+The repository remains local-first and privacy-preserving. Products must continue to work offline with resources already installed. Network access is limited to official Brightdesk-controlled update and language-resource locations, and Brightdesk releases on GitHub.
 
 ## Relationship to local media workflows
 
@@ -33,6 +33,7 @@ Implemented capabilities include:
 - Conservative staging recovery using valid installer markers with bounded marker reads and cancellation checks.
 - Inventory-aware orphan recovery: when the complete current inventory is read under the shared lock, recovery may remove only old, empty immutable-version directories that are not referenced by that inventory. Removal uses non-recursive `rmdir`; non-empty payload directories are never recursively deleted. Without the inventory reader, immutable-version pruning is disabled.
 - Same-version reinstall after an uninstall or interrupted install, reusing a leftover version directory only when it holds no files or links.
+- [Application packages](docs/APP_PACKAGES.md): the 66 packages of the 11 targets, from a signed list. One application can be fetched without the Suite. Saved packages are checked offline, also after the list has expired. Updates never go to an older version.
 - An automated regression suite run with Node.js's built-in test runner.
 
 The implementation is a shared lifecycle foundation. `createResourceInventoryStore()` provides a ready-made inventory adapter and cross-process lock using Node.js's built-in SQLite. No product uses it yet; see [the integration guide](docs/INTEGRATION.md#built-in-inventory-store).
@@ -83,4 +84,4 @@ Do not describe the implementation as production-ready, publish resource payload
 5. A low-risk product integration with offline, rollback and restart testing.
 6. Human security and release approval.
 
-No production signing key, live resource endpoint, official speech-model catalogue or real production resource payload is included in the current foundation. Customer resource downloads and product runtime integrations remain disabled until these gates are completed and approved.
+No Brightdesk release has been published, so no real Brightdesk package has been downloaded or installed through this repository yet. No production signing key, live resource endpoint, official speech-model catalogue or real production resource payload is included in the current foundation. Customer resource downloads and product runtime integrations remain disabled until these gates are completed and approved.

@@ -1,6 +1,6 @@
 # Consumer integration contract
 
-Resource Delivery is shared low-level infrastructure for **Brightdesk resource payloads only**. It must not decide when a product downloads, what a user sees, which content is approved or how the desktop product itself is installed, updated or uninstalled.
+This page covers **Brightdesk resource payloads**. For the installers of the Suite and the applications, see [APP_PACKAGES.md](APP_PACKAGES.md). Resource Delivery is shared low-level infrastructure. It must not decide when a product downloads, what a user sees, which content is approved or how the desktop product itself is installed, updated or uninstalled.
 
 ## Before integrating
 
