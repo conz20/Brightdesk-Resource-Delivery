@@ -5,7 +5,7 @@
 
 Shared infrastructure for securely downloading, verifying, installing, updating and removing approved Brightdesk resource payloads.
 
-> **Reviewed: 9 December 2026. Main branch status: implementation foundation present; not production-approved.** The shared resource lifecycle implementation is now part of `main`. This repository remains private Brightdesk engineering infrastructure, not a customer product or an eleventh application. Its current implementation is not approved for customer downloads, production release or product runtime integration.
+> **Reviewed: 22 December 2026. Main branch status: implementation foundation present; not production-approved.** The shared resource lifecycle implementation is now part of `main`. This repository remains private Brightdesk engineering infrastructure, not a customer product or an eleventh application. Its current implementation is not approved for customer downloads, production release or product runtime integration.
 
 ## Purpose
 
@@ -16,12 +16,6 @@ The repository remains local-first and privacy-preserving. Products must continu
 ## Relationship to local media workflows
 
 Resource Delivery owns approved Brightdesk resource payloads, signed manifests, integrity checks, installation and removal. It is not a general downloader for user-selected documents, images, audio or video. Product imports and previews follow the Suite's [local media and background-work architecture](https://github.com/conz20/Brightdesk-suite/blob/main/docs/architecture/LOCAL_MEDIA_AND_BACKGROUND_WORK.md) and must not send customer files to a network service or bypass the approved resource channel. See the [repository hand-off map](https://github.com/conz20/Brightdesk-suite/blob/main/docs/architecture/REPOSITORY_HANDOFF_MAP.md).
-
-## Latest main-branch update
-
-As of 9 December 2026, `main` includes the Codex skill-discovery entry at `.agents/skills/brightdesk-engineering/SKILL.md`, added by merged [PR #3](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/3). It directs Codex to the repository's canonical shared engineering procedures and any repository-specific skills. This is an engineering-documentation change; it does not change the runtime, customer product scope or production approval status.
-
-The current recorded `main` head is [`da33f46a2f23c9555da8d03c114b1b9855de2bef`](https://github.com/conz20/Brightdesk-Resource-Delivery/commit/da33f46a2f23c9555da8d03c114b1b9855de2bef).
 
 ## Implemented foundation on `main`
 
@@ -45,17 +39,11 @@ The implementation is a shared lifecycle foundation. Each consuming product must
 
 ## Verification status
 
-The exact implementation head `03e68b2a700efa02a4095b11409727082b6fffc3` passed the full `npm run verify` command using Node.js 26.14.0 on all three standard GitHub-hosted platforms:
+The Quality workflow runs `npm run verify` with Node.js 26.14.0 on Ubuntu 24.04, Windows Server 2025 and macOS 26 (Apple Silicon). See the [latest `main` results](https://github.com/conz20/Brightdesk-Resource-Delivery/actions/workflows/quality.yml?query=branch%3Amain).
 
-- Ubuntu 24.04 — passed
-- Windows Server 2025 — passed
-- macOS 26 (Apple Silicon) — passed
+The last verified code change is [PR #11](https://github.com/conz20/Brightdesk-Resource-Delivery/pull/11), which passed on all three platforms on 22 December 2026 in [run 50945355201](https://github.com/conz20/Brightdesk-Resource-Delivery/actions/runs/50945355201). Earlier runs that failed without starting any steps are explained in [the CI runner record](docs/CI_RUNNER_BLOCKER.md).
 
-See [Brightdesk-Assets validation run 48054227879](https://github.com/conz20/Brightdesk-Assets/actions/runs/48054227879). Each platform checked out the same exact source commit, verified its base ancestry and completed the runtime, syntax and automated-test checks.
-
-**Current `main` Quality workflow status (9 December 2026):** run [48293511585](https://github.com/conz20/Brightdesk-Resource-Delivery/actions/runs/48293511585), for main commit `da33f46a2f23c9555da8d03c114b1b9855de2bef`, ended in failure for Ubuntu 24.04, Windows Server 2025 and macOS 26. All three jobs report runner ID `0` and contain no steps, so none reached `npm run verify`. This is a runner-dispatch/startup failure, not a failed test result; the root cause is not confirmed. See [the CI runner blocker record](docs/CI_RUNNER_BLOCKER.md). Do not treat this run as a passing verification or as evidence that the test suite itself failed.
-
-The successful Brightdesk-Assets validation above applies to its exact tested implementation commit. It does not qualify native filesystem and recovery behavior, power-loss or disk-full safety, production signing-key operations, a connected product inventory/lock adapter, official resource publication or product runtime integration.
+These automated tests do not qualify native filesystem and recovery behavior, power-loss or disk-full safety, production signing-key operations, a connected product inventory/lock adapter, official resource publication or product runtime integration.
 
 ## Ownership boundaries
 
