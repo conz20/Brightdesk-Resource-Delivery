@@ -41,7 +41,7 @@ Implemented capabilities include:
 - Same-version reinstall after an uninstall or interrupted install, reusing a leftover version directory only when it holds no files or links.
 - An automated regression suite run with Node.js's built-in test runner.
 
-The implementation is a shared lifecycle foundation. Each consuming product must still provide a durable, atomic, concurrency-safe inventory adapter and shared cross-process lock.
+The implementation is a shared lifecycle foundation. `createResourceInventoryStore()` provides a ready-made inventory adapter and cross-process lock using Node.js's built-in SQLite. No product uses it yet; see [the integration guide](docs/INTEGRATION.md#built-in-inventory-store).
 
 ## Verification status
 
@@ -89,7 +89,7 @@ Any implementation must:
 Do not describe the implementation as production-ready, publish resource payloads or integrate it into customer applications until the relevant evidence and approvals exist. Outstanding work includes:
 
 1. Windows, macOS and Linux native filesystem/recovery qualification, including links/reparse points, replacement races, permissions, cancellation, disk-full conditions, process termination and power-loss recovery.
-2. A durable, atomic and concurrency-safe inventory adapter and shared cross-process lock supplied by a consuming product.
+2. Integration of the built-in inventory store in a consuming product, including power-loss, disk-full and packaged-app testing.
 3. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery.
 4. Resource-owner approval of provenance, licences and redistribution terms.
 5. A low-risk product integration with offline, rollback and restart testing.

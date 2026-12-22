@@ -67,7 +67,7 @@ The filesystem code assumes the designated resource root and inventory are not w
 ## Known limitations — not production-ready
 
 - Production signing-key generation, public-key distribution, rotation, revocation and emergency recovery are not implemented.
-- The product-provided inventory persistence adapter and shared cross-process resource-store lock are contracts only; no product repository has implemented or qualified them yet.
+- `createResourceInventoryStore()` implements the inventory and cross-process lock contracts, but no product repository has integrated or qualified it yet. Its fingerprint check detects damage, not deliberate tampering: anyone who can write to its directory can change the inventory.
 - The code cannot make an arbitrary caller adapter durable or atomic. The adapter must implement compare-and-swap of the full inventory digest.
 - Batch staging can leave an unreferenced version directory after interruption. Active inventory remains unchanged unless the commit callback succeeds. `recoverResourceStore` removes only old, validly marked staging directories and, when supplied a complete inventory reader under the shared store lock, old empty version directories that are not referenced by inventory. It uses non-recursive `rmdir`; non-empty version directories, referenced directories, recent entries, unmarked/invalid staging entries and uncertain paths are retained. Without the inventory reader, immutable-version pruning is disabled.
 - The uninstaller removes individual files only and intentionally leaves empty directories. Owner-retained cache cleanup and directory pruning are separate work.

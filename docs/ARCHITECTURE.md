@@ -21,6 +21,7 @@
 - Batch updater execution: cross-product lock, fresh full-inventory check, resource-owner approval preflight for shared changes, staged payload verification and one atomic inventory activation. Partial selections cannot advance the accepted manifest sequence.
 - `resource-installer.mjs`: single-resource immutable version installation, existing-payload integrity checks and owner-claim persistence. Batch update application remains a separate API.
 - `resource-uninstaller.mjs`: inventory snapshot validation, claim release, integrity-checked file removal.
+- `resource-inventory-store.mjs`: optional SQLite-backed inventory adapter and cross-process store lock.
 - `index.mjs`: stable public exports.
 
 ## Inventory is the activation point
@@ -35,7 +36,7 @@ Resource Delivery does not use symlinks as active pointers and does not overwrit
 - No background update scheduling, product UI, settings, notifications or telemetry.
 - No application binary install/update/uninstall operations.
 - No automatic deletion of resources absent from a manifest.
-- No built-in persistent inventory adapter; each product supplies one and must make it atomic and concurrency-safe.
+- The built-in inventory store is not integrated in any product. A product may supply its own adapter, which must be atomic and concurrency-safe.
 - Recovery removes old staging folders only when their installer marker is valid. With the complete current inventory reader under the shared lock, it may also remove old, empty, unreferenced immutable-version leaf directories using non-recursive `rmdir`. It retains non-empty payload directories and disables version pruning without the reader; native filesystem and crash-recovery qualification remains outstanding.
 - Crash recovery, power-loss behavior, disk-full behavior, symlink/reparse-point race handling and hard-link creation semantics need cross-platform qualification.
 - No direct integration with Fonts, Localization, Voice, Suite or any product.
