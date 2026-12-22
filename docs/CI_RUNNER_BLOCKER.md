@@ -1,6 +1,10 @@
 # GitHub Actions runner dispatch blocker
 
-**Status:** observed on this repository's private pull request; root cause not confirmed.
+**Status (22 December 2026):** no longer blocking. Hosted runners are being assigned again, and [run 50945355201](https://github.com/conz20/Brightdesk-Resource-Delivery/actions/runs/50945355201) passed on Linux, Windows and macOS. GitHub's annotation on an earlier failed run gave an account billing or spending limit as the reason the job was not started.
+
+macOS jobs can wait an hour or more for a runner. A queued job is not a failure.
+
+The rest of this document is the historical record from when the failures were first observed.
 
 ## Evidence
 
