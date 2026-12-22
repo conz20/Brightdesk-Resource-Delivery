@@ -10,6 +10,7 @@ import { installResource, updateResources } from '@brightdesk/resource-delivery/
 import { fingerprintResourceInventory } from '@brightdesk/resource-delivery/resource-inventory-fingerprint';
 import { recoverResourceStore } from '@brightdesk/resource-delivery/resource-recovery';
 import { createResourceInventoryStore } from '@brightdesk/resource-delivery/resource-inventory-store';
+import { verifyAppManifest } from '@brightdesk/resource-delivery/app-packages';
 
 test('exposes the documented root and subpath module entry points', () => {
   assert.equal(typeof publicApi.validateResource, 'function');
@@ -35,4 +36,5 @@ test('exposes the documented root and subpath module entry points', () => {
   assert.equal(typeof fingerprintResourceInventory, 'function');
   assert.equal(typeof recoverResourceStore, 'function');
   assert.equal(typeof createResourceInventoryStore, 'function');
+  assert.equal(publicApi.verifyAppManifest, verifyAppManifest);
 });
