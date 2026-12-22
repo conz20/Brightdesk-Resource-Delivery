@@ -9,6 +9,7 @@ import { planResourceUninstall, uninstallResources } from '@brightdesk/resource-
 import { installResource, updateResources } from '@brightdesk/resource-delivery/resource-installer';
 import { fingerprintResourceInventory } from '@brightdesk/resource-delivery/resource-inventory-fingerprint';
 import { recoverResourceStore } from '@brightdesk/resource-delivery/resource-recovery';
+import { createResourceInventoryStore } from '@brightdesk/resource-delivery/resource-inventory-store';
 
 test('exposes the documented root and subpath module entry points', () => {
   assert.equal(typeof publicApi.validateResource, 'function');
@@ -22,6 +23,7 @@ test('exposes the documented root and subpath module entry points', () => {
   assert.equal(typeof publicApi.uninstallResources, 'function');
   assert.equal(typeof publicApi.fingerprintResourceInventory, 'function');
   assert.equal(typeof publicApi.recoverResourceStore, 'function');
+  assert.equal(typeof publicApi.createResourceInventoryStore, 'function');
   assert.equal(typeof validateResource, 'function');
   assert.equal(typeof downloadResource, 'function');
   assert.equal(typeof verifySignedManifest, 'function');
@@ -32,4 +34,5 @@ test('exposes the documented root and subpath module entry points', () => {
   assert.equal(typeof updateResources, 'function');
   assert.equal(typeof fingerprintResourceInventory, 'function');
   assert.equal(typeof recoverResourceStore, 'function');
+  assert.equal(typeof createResourceInventoryStore, 'function');
 });

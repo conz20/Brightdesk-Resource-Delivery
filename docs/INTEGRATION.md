@@ -37,6 +37,19 @@ The inventory adapter must:
 Resource Delivery passes `expectedManifestSequence`, `expectedManifestSha256` and `expectedInventorySha256` to `persistInventory(nextInventory, expectedState)`. Plans carry that inventory fingerprint; update execution re-reads the inventory under the shared lock and refuses a stale snapshot before downloading. The host adapter must check all three against its current stored state before committing. A normal file write without an atomic replacement/CAS and locking strategy is not sufficient. After the callback returns, update and uninstall read the inventory back through `getCurrentInventory()` while the same shared lock is still held and compare its canonical fingerprint with the intended complete inventory. A no-op or mismatched commit is reported as an error, not success. This read-back check confirms the visible stored state; it does not prove power-loss durability or replace the adapter's atomic compare-and-swap and cross-process locking obligations.
 
 
+## Built-in inventory store
+
+`createResourceInventoryStore({ directory, lockTimeoutMs })` returns `getCurrentInventory`, `persistInventory` and `withResourceStoreLock`. Together they meet the inventory adapter contract above, so a product can spread them into the install, update, uninstall and recovery options.
+
+- Every product sharing a resource store must pass the same `directory`. It must already exist, be a real directory on a local disk, and be writable only by the application. Network drives are not supported, because their file locking is unreliable.
+- It creates `resource-inventory.sqlite` and `resource-store-lock.sqlite` there. Do not delete either file while a Brightdesk application is running.
+- The inventory is saved in one SQLite transaction, after comparing the expected sequence, manifest digest and inventory fingerprint. A stale write is rejected.
+- A damaged inventory is reported as an error. It is never treated as empty. A missing file is a new, empty inventory.
+- The lock is held by the operating system, so it is released if its process crashes. A waiting operation fails after `lockTimeoutMs` (30 seconds by default). The lock is not reentrant: do not start one resource operation inside another.
+- It uses Node.js's built-in `node:sqlite`, which Node.js 26 labels a release candidate, so no package dependency is added. It also supports the older API name in Node.js 24, which Electron 45 embeds.
+
+Power-loss, disk-full and packaged-application behavior still need testing before production use.
+
 ## Downloader response and destination contract
 
 `downloadResource(resource, options)` performs a GET to the exact descriptor URL with redirects disabled, `Accept: application/octet-stream` and `Accept-Encoding: identity`.

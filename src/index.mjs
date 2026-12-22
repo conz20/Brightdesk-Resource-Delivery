@@ -6,3 +6,4 @@ export { installResource, updateResources } from './resource-installer.mjs';
 export { planResourceUninstall, uninstallResources } from './resource-uninstaller.mjs';
 export { fingerprintResourceInventory } from './resource-inventory-fingerprint.mjs';
 export { recoverResourceStore } from './resource-recovery.mjs';
+export { createResourceInventoryStore } from './resource-inventory-store.mjs';
