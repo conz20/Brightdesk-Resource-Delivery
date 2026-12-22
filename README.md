@@ -38,7 +38,8 @@ Implemented capabilities include:
 - Ownership-aware uninstall planning and deletion, canonical inventory fingerprints, and read-back verification after inventory persistence.
 - Conservative staging recovery using valid installer markers with bounded marker reads and cancellation checks.
 - Inventory-aware orphan recovery: when the complete current inventory is read under the shared lock, recovery may remove only old, empty immutable-version directories that are not referenced by that inventory. Removal uses non-recursive `rmdir`; non-empty payload directories are never recursively deleted. Without the inventory reader, immutable-version pruning is disabled.
-- **128 automated test declarations across 14 Node.js test files.**
+- Same-version reinstall after an uninstall or interrupted install, reusing a leftover version directory only when it holds no files or links.
+- An automated regression suite run with Node.js's built-in test runner.
 
 The implementation is a shared lifecycle foundation. Each consuming product must still provide a durable, atomic, concurrency-safe inventory adapter and shared cross-process lock.
 

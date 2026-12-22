@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, lstat, mkdir, mkdtemp, realpath, link, rmdir, rm } from 'node:fs/promises';
+import { open, lstat, mkdir, mkdtemp, readdir, realpath, link, rmdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { downloadResource } from './resource-downloader.mjs';
 import { validateResource } from './resource-manifest.mjs';
@@ -214,6 +214,21 @@ async function inspectVersion(root, resource, relativeVersionDirectory, maxBytes
   }
 }
 
+/**
+ * Report whether a version directory holds nothing but real directories.
+ * Uninstall and an install interrupted before publication both leave this
+ * payload-free skeleton behind, and it is safe to publish into it again.
+ * Any file, link or other entry means the directory must not be reused.
+ */
+async function isPayloadFreeDirectory(directory) {
+  const info = await lstat(directory);
+  if (info.isSymbolicLink() || !info.isDirectory()) return false;
+  for (const name of await readdir(directory)) {
+    if (!await isPayloadFreeDirectory(join(directory, name))) return false;
+  }
+  return true;
+}
+
 async function writeStageMarker(stageRoot, resource) {
   const markerPath = join(stageRoot, '.brightdesk-stage.json');
   const handle = await open(markerPath, 'wx', 0o600);
@@ -266,9 +281,15 @@ async function stageAndPromote(resource, options) {
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       const raced = await inspectVersion(root, resource, relativeVersionDirectory, maxBytes);
-      if (!raced) throw new Error('A competing install left an incomplete immutable resource version');
-      await rm(stageRoot, { recursive: true, force: true });
-      return portablePath([...relativeVersionDirectory.split(/[\\/]/), ...resource.path.split('/')]);
+      if (raced) {
+        await rm(stageRoot, { recursive: true, force: true });
+        return portablePath([...relativeVersionDirectory.split(/[\\/]/), ...resource.path.split('/')]);
+      }
+      // The shared store lock is held, so a payload-free directory is a leftover
+      // from an uninstall or interrupted install, not a live competing install.
+      if (!await isPayloadFreeDirectory(versionRoot)) {
+        throw new Error('The immutable resource version directory contains unexpected content; refusing to reuse it');
+      }
     }
 
     const finalParentSegments = [
