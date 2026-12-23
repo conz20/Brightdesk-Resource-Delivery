@@ -34,6 +34,7 @@ Implemented capabilities include:
 - Inventory-aware orphan recovery: when the complete current inventory is read under the shared lock, recovery may remove only old, empty immutable-version directories that are not referenced by that inventory. Removal uses non-recursive `rmdir`; non-empty payload directories are never recursively deleted. Without the inventory reader, immutable-version pruning is disabled.
 - Same-version reinstall after an uninstall or interrupted install, reusing a leftover version directory only when it holds no files or links.
 - [Application packages](docs/APP_PACKAGES.md): the 66 packages of the 11 targets, from a signed list. One application can be fetched without the Suite. Saved packages are checked offline, also after the list has expired. Updates never go to an older version.
+- [Release key tool](docs/RELEASE_KEY.md): makes a password-locked key, lists packages, seals the list and checks it. It is for the release owner's own computer, and products cannot load it. It has been tested with practice keys only.
 - An automated regression suite run with Node.js's built-in test runner.
 
 The implementation is a shared lifecycle foundation. `createResourceInventoryStore()` provides a ready-made inventory adapter and cross-process lock using Node.js's built-in SQLite. No product uses it yet; see [the integration guide](docs/INTEGRATION.md#built-in-inventory-store).
@@ -79,7 +80,7 @@ Do not describe the implementation as production-ready, publish resource payload
 
 1. Windows, macOS and Linux native filesystem/recovery qualification, including links/reparse points, replacement races, permissions, cancellation, disk-full conditions, process termination and power-loss recovery.
 2. Integration of the built-in inventory store in a consuming product, including power-loss, disk-full and packaged-app testing.
-3. Production signing-key creation, trusted-key distribution, rotation, revocation and emergency recovery.
+3. Production signing-key creation with the [release key tool](docs/RELEASE_KEY.md), trusted-key distribution, rotation, revocation and emergency recovery.
 4. Resource-owner approval of provenance, licences and redistribution terms.
 5. A low-risk product integration with offline, rollback and restart testing.
 6. Human security and release approval.
