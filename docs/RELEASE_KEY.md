@@ -2,7 +2,7 @@
 
 `tools/release-key.mjs` makes a release key, lists the finished packages, seals the list and checks the seal. The products accept a list only when it carries the right seal; see [application packages](APP_PACKAGES.md).
 
-**Status, 23 December 2026:** tested with practice keys only. No real key exists, no list has been published, and no product carries a public key yet. Making the real keys and publishing a release are decisions for the project owner.
+**Status, 27 December 2026:** tested with practice keys only. The automated tests also use it in a real terminal on macOS and Linux, typing the password; Windows has no such test yet. No real key exists, no list has been published, and no product carries a public key yet. Making the real keys and publishing a release are decisions for the project owner.
 
 ## Rules
 
