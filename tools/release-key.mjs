@@ -225,10 +225,11 @@ export async function run(args, { ask, say }) {
 function askHidden(question) {
   if (!process.stdin.isTTY) throw new Error('Type the password yourself in a terminal window. It cannot be passed in');
   return new Promise((done, fail) => {
-    process.stderr.write(question);
     const silent = new Writable({ write: (_chunk, _encoding, next) => next() });
     const line = createInterface({ input: process.stdin, output: silent, terminal: true, historySize: 0 });
     let answered = false;
+    // Typing is hidden from here on, so ask only now.
+    process.stderr.write(question);
     line.question('', answer => {
       answered = true;
       line.close();
