@@ -162,6 +162,91 @@ const followToFileStorage = fetchImpl => async (url, init) => {
   return fetchImpl(next.href, init);
 };
 
+/** The sealed list of a release, and the file with its signature. tools/release-key.mjs makes both. */
+export const APP_LIST_FILES = Object.freeze({ list: 'brightdesk-list.json', signature: 'brightdesk-list.json.sig' });
+const REPOSITORY = /^Brightdesk-[A-Za-z-]+$/;
+const LARGEST_LIST = 1024 * 1024;
+const LARGEST_SIGNATURE = 1024;
+
+const listError = (code, message, cause) => Object.assign(new Error(message, { cause }), { code });
+
+async function fetchSmallFile(fetchImpl, url, init, maxBytes) {
+  const response = await fetchImpl(url, init);
+  if (response.status !== 200 || !response.body) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(`GitHub answered with HTTP ${response.status}`);
+  }
+  const chunks = [];
+  let size = 0;
+  // Leaving the loop early also stops the download.
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > maxBytes) throw new Error('The file is larger than it can be');
+    chunks.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
+/** GitHub answers "latest" with the address in the newest release. Both files must come from that one release. */
+async function findListUrl(fetchImpl, repository, init) {
+  const releases = `${RELEASE_ORIGIN}/conz20/${repository}/releases`;
+  const response = await fetchImpl(`${releases}/latest/download/${APP_LIST_FILES.list}`, init);
+  await response.body?.cancel().catch(() => {});
+  if (response.status === 404) throw listError('LIST_NOT_PUBLISHED', 'No list of Brightdesk applications has been published yet');
+  const location = response.headers.get('location') ?? '';
+  const tag = location.startsWith(`${releases}/download/`) && location.endsWith(`/${APP_LIST_FILES.list}`)
+    ? location.slice(`${releases}/download/`.length, -`/${APP_LIST_FILES.list}`.length) : '';
+  if (response.status !== 302 || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tag)) throw new Error('GitHub did not name a release');
+  return location;
+}
+
+/**
+ * Get the newest sealed list from the releases of a Brightdesk repository and
+ * verify it. Pass the sequence and manifestSha256 of the last accepted list as
+ * `lastAccepted`, and save those of the result. `error.code` says what happened:
+ * LIST_NOT_SET_UP (no trusted key, so nothing was fetched), LIST_NOT_PUBLISHED,
+ * LIST_UNREACHABLE (offline, too slow or an unusable answer) or LIST_REFUSED
+ * (wrong signature, expired, or older than the last accepted list).
+ */
+export async function fetchAppManifest(options = {}) {
+  const { repository, trustedKeys, lastAccepted = null, fetchImpl = globalThis.fetch, signal, timeoutMs = 15_000, now = Date.now() } = options;
+  if (typeof repository !== 'string' || !REPOSITORY.test(repository)) throw new TypeError('A Brightdesk repository name is required');
+  if (!(trustedKeys instanceof Map)) throw new TypeError('Trusted signing keys must be supplied as a Map');
+  if (!trustedKeys.size) throw listError('LIST_NOT_SET_UP', 'No key is trusted yet, so no list can be checked');
+  signal?.throwIfAborted();
+
+  const limit = AbortSignal.timeout(timeoutMs);
+  const init = {
+    method: 'GET', redirect: 'manual', headers: { 'Accept-Encoding': 'identity' },
+    signal: signal ? AbortSignal.any([signal, limit]) : limit,
+  };
+  let manifestBytes;
+  let signature;
+  try {
+    const url = await findListUrl(fetchImpl, repository, init);
+    const follow = followToFileStorage(fetchImpl);
+    manifestBytes = await fetchSmallFile(follow, url, init, LARGEST_LIST);
+    signature = (await fetchSmallFile(follow, `${url}.sig`, init, LARGEST_SIGNATURE)).toString('utf8').trim();
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error.code === 'LIST_NOT_PUBLISHED') throw error;
+    throw listError('LIST_UNREACHABLE', 'The list of Brightdesk applications could not be fetched', error);
+  }
+  signal?.throwIfAborted();
+
+  try {
+    // Only used to choose between the trusted keys. The signature must still be right for that key.
+    const { keyId } = JSON.parse(manifestBytes.toString('utf8'));
+    return verifyAppManifest({
+      manifestBytes, signature, keyId, trustedKeys, now,
+      minimumSequence: lastAccepted?.sequence ?? 0,
+      minimumManifestSha256: lastAccepted?.manifestSha256 ?? null,
+    });
+  } catch (error) {
+    throw listError('LIST_REFUSED', 'The list of Brightdesk applications did not pass its checks', error);
+  }
+}
+
 /**
  * Download one package, or reuse the copy that is already in the folder.
  * The signed size and SHA-256 are checked either way.

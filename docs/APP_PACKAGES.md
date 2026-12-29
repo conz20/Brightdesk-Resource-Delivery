@@ -21,9 +21,27 @@ These are the names electron-builder makes. On Linux the ending is `x86_64` or `
 
 1. Put the finished packages in one folder and call `describeAppPackages({ directory, version, releaseUrl })`. It returns `resources` with the size and SHA-256 of each file, and `missing` with the names that are not there. Do not release while `missing` has entries.
 2. Put `resources` in a [signed manifest](SIGNED_MANIFESTS.md). Sign it with a key kept outside every repository. Use a manifest that holds application packages only, because any other entry is refused.
-3. Publish the list and its signature with the release.
+3. Publish the list and its signature with the release, as `brightdesk-list.json` and `brightdesk-list.json.sig`. The [release key tool](RELEASE_KEY.md) does steps 1 and 2 and uses these names.
 
 The packages come from Brightdesk releases on GitHub (`github.com/conz20/Brightdesk-*/releases/download/`). Any other address is refused.
+
+## Getting the list
+
+`fetchAppManifest({ repository, trustedKeys, lastAccepted, signal })` gets the list from the newest release of a Brightdesk repository on GitHub, verifies it and returns the same as `verifyAppManifest`. Which repository will publish the list is still to be decided by the project owner, so the product must name it.
+
+- `trustedKeys` is a `Map` of key names to public keys. Put both the main and the spare key in it. While it is empty, nothing is fetched.
+- `lastAccepted` is `{ sequence, manifestSha256 }` of the last accepted list. The product saves these from each result, so that an older list is refused.
+- The list and its signature are always taken from the same release. Only `github.com/conz20/<repository>/releases` and GitHub's file storage are used, and nothing about the person or the computer is added to the request.
+- It gives up after 15 seconds and never tries again by itself. `signal` cancels it.
+
+When it fails, `error.code` says what to tell the person, and `error.cause` holds the detail:
+
+| Code | Meaning |
+| --- | --- |
+| `LIST_NOT_SET_UP` | No key is trusted yet. Nothing was fetched. |
+| `LIST_NOT_PUBLISHED` | There is no release with a list yet. |
+| `LIST_UNREACHABLE` | No connection, too slow, or an answer that cannot be used. Trying again later is fine. |
+| `LIST_REFUSED` | The signature is wrong, the list has expired, or it is older than the last accepted one. |
 
 ## Using the list
 
