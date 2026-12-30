@@ -14,6 +14,6 @@ test('uses the approved exact Node.js LTS version across sequential Linux, Windo
   assert.match(workflow, /runner:\s*windows-2025/);
   assert.match(workflow, /runner:\s*macos-26/);
   assert.match(workflow, /max-parallel:\s*1/);
-  assert.match(workflow, /node-version:\s*26\.14\.0/);
+  assert.match(workflow, /node-version:\s*26\.15\.1/);
   assert.match(workflow, /run:\s*npm run verify/);
 });

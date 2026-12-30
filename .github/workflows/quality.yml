@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    name: Node.js 26.14.0 checks (${{ matrix.platform }})
+    name: Node.js 26.15.1 checks (${{ matrix.platform }})
     strategy:
       fail-fast: false
       # Run one platform at a time to avoid three concurrent runner allocations.
@@ -38,6 +38,6 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
       - name: Verify pinned runtime, syntax and tests
         run: npm run verify
