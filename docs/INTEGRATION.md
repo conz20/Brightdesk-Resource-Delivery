@@ -45,6 +45,7 @@ Resource Delivery passes `expectedManifestSequence`, `expectedManifestSha256` an
 - It creates `resource-inventory.sqlite` and `resource-store-lock.sqlite` there. Do not delete either file while a Brightdesk application is running.
 - The inventory is saved in one SQLite transaction, after comparing the expected sequence, manifest digest and inventory fingerprint. A stale write is rejected.
 - A damaged inventory is reported as an error. It is never treated as empty. A missing file is a new, empty inventory.
+- Every open runs SQLite `PRAGMA quick_check` before reading or writing. Constraint violations and database-integrity failures stop the operation; they are never treated as an empty inventory.
 - The lock is held by the operating system, so it is released if its process crashes. A waiting operation fails after `lockTimeoutMs` (30 seconds by default). The lock is not reentrant: do not start one resource operation inside another.
 - It uses Node.js's built-in `node:sqlite`, which Node.js 26 labels a release candidate, so no package dependency is added. It also supports the older API name in Node.js 24, which Electron 45 embeds.
 
