@@ -33,7 +33,7 @@ Implemented capabilities include:
 - Conservative staging recovery using valid installer markers with bounded marker reads and cancellation checks.
 - Inventory-aware orphan recovery: when the complete current inventory is read under the shared lock, recovery may remove only old, empty immutable-version directories that are not referenced by that inventory. Removal uses non-recursive `rmdir`; non-empty payload directories are never recursively deleted. Without the inventory reader, immutable-version pruning is disabled.
 - Same-version reinstall after an uninstall or interrupted install, reusing a leftover version directory only when it holds no files or links.
-- [Application packages](docs/APP_PACKAGES.md): the 66 packages of the 11 targets, from a signed list. One application can be fetched without the Suite. Saved packages are checked offline, also after the list has expired. Updates never go to an older version.
+- [Application packages](docs/APP_PACKAGES.md): the 66 packages of the 11 targets, from a signed list that is fetched from a Brightdesk release on GitHub. One application can be fetched without the Suite. Saved packages are checked offline, also after the list has expired. Updates never go to an older version.
 - [Release key tool](docs/RELEASE_KEY.md): makes a password-locked key, lists packages, seals the list and checks it. It is for the release owner's own computer, and products cannot load it. It has been tested with practice keys only.
 - An automated regression suite run with Node.js's built-in test runner.
 

@@ -8,6 +8,6 @@ export { fingerprintResourceInventory } from './resource-inventory-fingerprint.m
 export { recoverResourceStore } from './resource-recovery.mjs';
 export { createResourceInventoryStore } from './resource-inventory-store.mjs';
 export {
-  APP_TARGETS, PACKAGE_FORMATS, appPackageFileName, describeAppPackages, downloadAppPackage,
-  planAppUpdates, verifyAppManifest, verifyAppPackageFolder,
+  APP_LIST_FILES, APP_TARGETS, PACKAGE_FORMATS, appPackageFileName, describeAppPackages, downloadAppPackage,
+  fetchAppManifest, planAppUpdates, verifyAppManifest, verifyAppPackageFolder,
 } from './app-packages.mjs';

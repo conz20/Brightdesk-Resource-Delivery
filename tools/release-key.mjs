@@ -14,7 +14,7 @@ import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { APP_TARGETS, describeAppPackages, verifyAppManifest, verifyAppPackageFolder } from '../src/app-packages.mjs';
+import { APP_LIST_FILES, APP_TARGETS, describeAppPackages, verifyAppManifest, verifyAppPackageFolder } from '../src/app-packages.mjs';
 
 const KEY_FORMAT = 'brightdesk-release-key-1';
 const PUBLIC_FORMAT = 'brightdesk-release-public-key-1';
@@ -26,8 +26,8 @@ const SCRYPT = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 const SYNCED = /[\\/](?:Mobile Documents|CloudStorage|OneDrive[^\\/]*|Dropbox[^\\/]*|Google Drive|iCloud ?Drive)(?:[\\/]|$)/i;
 export const FILES = Object.freeze({
   packages: 'brightdesk-packages.json',
-  list: 'brightdesk-list.json',
-  seal: 'brightdesk-list.json.sig',
+  list: APP_LIST_FILES.list,
+  seal: APP_LIST_FILES.signature,
 });
 
 const publicPem = key => createPublicKey(key).export({ type: 'spki', format: 'pem' });
