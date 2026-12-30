@@ -159,3 +159,19 @@ test('refuses a SQLite inventory database that fails its CHECK constraints', () 
 
   await assert.rejects(store.getCurrentInventory(), /SQLite integrity check failed/i);
 }));
+
+
+test('checks lock-database integrity only after obtaining the exclusive store lock', () => withDirectory(async directory => {
+  const store = createResourceInventoryStore({ directory });
+  const path = join(directory, 'resource-store-lock.sqlite');
+  const database = new Database(path);
+  database.exec('PRAGMA ignore_check_constraints = ON');
+  database.exec('CREATE TABLE lock_integrity_probe (id INTEGER CHECK (id = 1))');
+  database.prepare('INSERT INTO lock_integrity_probe (id) VALUES (?)').run(2);
+  database.close();
+
+  await assert.rejects(
+    store.withResourceStoreLock(async () => 'must not run'),
+    /SQLite integrity check failed/i
+  );
+}));
