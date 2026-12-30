@@ -143,7 +143,6 @@ export function createResourceInventoryStore(options = {}) {
     // including an operation in this same process that must finish first.
     const database = new Database(await storagePath(LOCK_FILE), { timeout: 0 });
     try {
-      assertDatabaseIntegrity(database);
       const deadline = performance.now() + lockTimeoutMs;
       for (;;) {
         try {
@@ -157,6 +156,7 @@ export function createResourceInventoryStore(options = {}) {
           await delay(LOCK_RETRY_MS);
         }
       }
+      assertDatabaseIntegrity(database);
       return await operation();
     } finally {
       // Closing ends the write-free transaction and releases the file lock.
