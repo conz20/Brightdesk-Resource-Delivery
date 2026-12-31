@@ -15,6 +15,13 @@ const LOCK_RETRY_MS = 25;
 const TRANSACTION_TIMEOUT_MS = 5_000;
 const SQLITE_BUSY = 5;
 
+function assertDatabaseIntegrity(database) {
+  const rows = database.prepare('PRAGMA quick_check').all();
+  if (rows.length !== 1 || rows[0].quick_check !== 'ok') {
+    throw new Error('SQLite integrity check failed; refusing to use the Brightdesk resource store');
+  }
+}
+
 function emptyInventory() {
   return { schemaVersion: 1, manifestSequence: 0, manifestSha256: null, resources: [] };
 }
@@ -84,6 +91,7 @@ export function createResourceInventoryStore(options = {}) {
   async function withInventoryDatabase(operation) {
     const database = new Database(await storagePath(INVENTORY_FILE), { timeout: TRANSACTION_TIMEOUT_MS });
     try {
+      assertDatabaseIntegrity(database);
       // Flush the inventory and its directory entry before a commit returns.
       database.exec('PRAGMA synchronous = EXTRA');
       database.exec('BEGIN IMMEDIATE');
@@ -148,6 +156,7 @@ export function createResourceInventoryStore(options = {}) {
           await delay(LOCK_RETRY_MS);
         }
       }
+      assertDatabaseIntegrity(database);
       return await operation();
     } finally {
       // Closing ends the write-free transaction and releases the file lock.

@@ -145,3 +145,33 @@ test('supports install, sharing, uninstall, recovery and reinstall across two pr
   assert.equal((await install('brightdesk-pages')).path, path);
   assert.deepEqual(await readFile(join(root, path)), bytes);
 }));
+
+
+test('refuses a SQLite inventory database that fails its CHECK constraints', () => withDirectory(async directory => {
+  const store = createResourceInventoryStore({ directory });
+  await store.persistInventory(accepted, expecting(empty));
+
+  const database = new Database(join(directory, 'resource-inventory.sqlite'));
+  database.exec('PRAGMA ignore_check_constraints = ON');
+  database.prepare('INSERT INTO resource_inventory (id, fingerprint, inventory) VALUES (2, ?, ?)')
+    .run('f'.repeat(64), JSON.stringify(accepted));
+  database.close();
+
+  await assert.rejects(store.getCurrentInventory(), /SQLite integrity check failed/i);
+}));
+
+
+test('checks lock-database integrity only after obtaining the exclusive store lock', () => withDirectory(async directory => {
+  const store = createResourceInventoryStore({ directory });
+  const path = join(directory, 'resource-store-lock.sqlite');
+  const database = new Database(path);
+  database.exec('PRAGMA ignore_check_constraints = ON');
+  database.exec('CREATE TABLE lock_integrity_probe (id INTEGER CHECK (id = 1))');
+  database.prepare('INSERT INTO lock_integrity_probe (id) VALUES (?)').run(2);
+  database.close();
+
+  await assert.rejects(
+    store.withResourceStoreLock(async () => 'must not run'),
+    /SQLite integrity check failed/i
+  );
+}));
