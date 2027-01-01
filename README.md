@@ -68,6 +68,7 @@ Any implementation must:
 - Verify the signed manifest, resource identity, version, size, cryptographic digest and required signature before activation.
 - Reject unsafe paths, unexpected sources, malformed metadata, symbolic-link escapes, oversized downloads and mismatched hashes.
 - Install atomically and preserve the last known-good resource if download, verification or installation fails.
+- Check the whole file again when a cut-off download goes on where it stopped (`resume`, off unless the caller asks for it). Bytes that fail a check are never kept.
 - Retain already installed resources for offline use.
 - Never download dictionaries from third-party hosts at customer runtime.
 - Never upload customer documents, typed text, selections, application content or personal data.
