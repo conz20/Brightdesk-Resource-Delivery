@@ -16,6 +16,7 @@ test('exposes the documented root and subpath module entry points', () => {
   assert.equal(typeof publicApi.validateResource, 'function');
   assert.equal(typeof publicApi.resolveResourcePath, 'function');
   assert.equal(typeof publicApi.downloadResource, 'function');
+  assert.equal(typeof publicApi.partialDownloadName, 'function');
   assert.equal(typeof publicApi.verifySignedManifest, 'function');
   assert.equal(typeof publicApi.planResourceUpdate, 'function');
   assert.equal(typeof publicApi.installResource, 'function');

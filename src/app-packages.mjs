@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { downloadResource } from './resource-downloader.mjs';
 import { isVerifiedManifest, verifySignedManifest } from './signed-manifest.mjs';
 
+export { partialDownloadName } from './resource-downloader.mjs';
+
 // The desktop packages of the Suite and the ten applications: which files exist,
 // how to get one from GitHub, and how to check saved ones without a connection.
 // Nothing here runs an installer. The package's own installer does that.
