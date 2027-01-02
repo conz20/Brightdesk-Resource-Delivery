@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { downloadResource } from './resource-downloader.mjs';
 import { isVerifiedManifest, verifySignedManifest } from './signed-manifest.mjs';
 
+export { partialDownloadName } from './resource-downloader.mjs';
+
 // The desktop packages of the Suite and the ten applications: which files exist,
 // how to get one from GitHub, and how to check saved ones without a connection.
 // Nothing here runs an installer. The package's own installer does that.
@@ -249,10 +251,11 @@ export async function fetchAppManifest(options = {}) {
 
 /**
  * Download one package, or reuse the copy that is already in the folder.
- * The signed size and SHA-256 are checked either way.
+ * The signed size and SHA-256 are checked either way. With `resume`, a download
+ * that was cut off goes on where it stopped.
  */
 export async function downloadAppPackage(appManifest, id, options = {}) {
-  const { destination, fetchImpl = globalThis.fetch, signal, onProgress } = options;
+  const { destination, fetchImpl = globalThis.fetch, signal, onProgress, resume } = options;
   if (!isVerifiedManifest(appManifest?.verified)) throw new Error('A verified, unexpired application manifest is required');
   const item = readPackages(appManifest.verified).packages.find(entry => entry.id === id);
   if (!item) throw new Error(`This manifest has no package ${id}`);
@@ -273,6 +276,7 @@ export async function downloadAppPackage(appManifest, id, options = {}) {
     fetchImpl: followToFileStorage(fetchImpl),
     signal,
     onProgress,
+    resume,
   });
   // An AppImage is started directly, and the Debian installer reads its file as another user.
   await chmod(saved.path, item.format === 'appimage' ? 0o755 : 0o644);
